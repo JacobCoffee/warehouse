@@ -48,6 +48,9 @@ VALUES
  ('d8f60fd2-79a7-47a6-82a2-fdbd12af2cab', '$argon2id$v=19$m=1024,t=6,p=6$P4dwzjnnvBdCqHUOQaiV8g$OyyWuG5X+AD2YRoG0vMQc7nUmpzxCPb/IfwClAdOrfA', '2024-07-11 12:56:05.531627', '2024-07-11 12:56:15.893001');
 
 -- Set TOTP secret to IU7UP3EMIPI7EBPQUUSEHEJUFNBIWOYG for select users
+-- Seed a known TOTP secret (IU7UP3EMIPI7EBPQUUSEHEJUFNBIWOYG) for dev users.
+-- 2FA is mandatory for all management/admin routes in warehouse, so dev admins
+-- must have it; "remember this device" at first login then skips the prompt.
 UPDATE users SET totp_secret = '\x453f47ec8c43d1f205f0a5244391342b428b3b06' WHERE username IN ('ewdurbin', 'di', 'dstufft', 'miketheman');
 
 -- Create Terms of Service Engagements for select users to keep from flashing banner on login
@@ -84,3 +87,58 @@ INSERT INTO public.organization_applications (id, name, display_name, orgtype, l
 INSERT INTO public.organization_applications (id, name, display_name, orgtype, link_url, description, submitted_by_id, submitted, organization_id, status, updated) VALUES ('1ba048e8-61f5-43cc-a336-33ad4a1962d2', 'tffutsd', 'tffutsD dlanoD', 'Company', 'https://oi.damerac', 'Hello', 'd8f60fd2-79a7-47a6-82a2-fdbd12af2cab', '2025-04-01 12:10:00.121531', NULL, 'submitted', NULL);
 INSERT INTO public.organization_applications (id, name, display_name, orgtype, link_url, description, submitted_by_id, submitted, organization_id, status, updated) VALUES ('c0b0337b-f7c4-4fdb-b559-0091c5472516', 'psf', 'Python Software Foundation', 'Community', 'https://python.org/psf/', 'The Python Software Foundation is an organization devoted to advancing open source technology related to the Python programming language.', '70713e05-0f9c-4f30-8899-3c4e8d55e77c', '2025-04-01 12:10:38.960408', NULL, 'submitted', NULL);
 INSERT INTO public.organization_applications (id, name, display_name, orgtype, link_url, description, submitted_by_id, submitted, organization_id, status, updated) VALUES ('f4b8c4dc-c716-441b-9a2a-eea9c0813782', 'cabotage', 'Cabotage', 'Company', 'https://cabotage.io', 'Cabotage deploys PyPI and other things.', '70713e05-0f9c-4f30-8899-3c4e8d55e77c', '2025-04-01 12:10:58.078384', NULL, 'submitted', NULL);
+
+--- Filtered Index Views local dev seed.
+--- A dedicated 'admin' superuser is the primary local login: password 'password',
+--- verified email, and the shared dev TOTP secret (2FA is mandatory for all
+--- management/admin routes in warehouse, so there is no no-2FA admin). At first
+--- login choose "remember this device" to skip the TOTP prompt and the
+--- unrecognized-device email thereafter. The real-name users (di, ewdurbin, ...)
+--- are kept for legacy testing.
+--- Two approved Community orgs let admin exercise both "my org" (admin owns
+--- 'pypi') and "another user's org" (dstufft owns 'pypa', which admin manages
+--- as a site admin). Community orgs are in good standing while active, so no
+--- billing is required. organizations.normalized_name is populated by a trigger.
+UPDATE admin_flags SET enabled=True WHERE id='filtered-index-views';
+
+-- The example DB ships an 'admin' user; promote it to a superuser with 2FA and
+-- a verified email so it's the primary local admin login.
+UPDATE users SET is_superuser=True, is_active=True,
+  totp_secret='\x453f47ec8c43d1f205f0a5244391342b428b3b06'
+  WHERE username='admin';
+UPDATE user_emails SET verified=True, "primary"=True
+  WHERE user_id=(SELECT id FROM users WHERE username='admin');
+INSERT INTO user_terms_of_service_engagements (user_id, revision, created, engagement)
+  SELECT id, 'initial', NOW(), 'agreed' FROM users WHERE username='admin';
+
+INSERT INTO organizations (id, name, display_name, orgtype, link_url, description, is_active, index_policies_enabled)
+VALUES
+  ('0f1d0000-0000-0000-0000-0000000000a1', 'pypi', 'Python Package Index', 'Community', 'https://pypi.org/', 'The Python Package Index.', True, True),
+  ('0f1d0000-0000-0000-0000-0000000000a2', 'pypa', 'Python Packaging Authority', 'Community', 'https://pypa.io/', 'The Python Packaging Authority.', True, True);
+
+INSERT INTO organization_name_catalog (normalized_name, organization_id)
+VALUES
+  ('pypi', '0f1d0000-0000-0000-0000-0000000000a1'),
+  ('pypa', '0f1d0000-0000-0000-0000-0000000000a2');
+
+INSERT INTO organization_roles (role_name, user_id, organization_id)
+VALUES
+  ('Owner', (SELECT id FROM users WHERE username='admin'), '0f1d0000-0000-0000-0000-0000000000a1'),
+  ('Owner', (SELECT id FROM users WHERE username='dstufft'), '0f1d0000-0000-0000-0000-0000000000a2');
+
+UPDATE organization_applications SET status='approved', organization_id='0f1d0000-0000-0000-0000-0000000000a1' WHERE name='pypi';
+UPDATE organization_applications SET status='approved', organization_id='0f1d0000-0000-0000-0000-0000000000a2' WHERE name='pypa';
+
+INSERT INTO filtered_index_policies (public_id, name, description, organization_id, mode, rules, is_enabled, created_by_id)
+VALUES
+  ('fivpypiallow0001', 'approved-golden-set', 'Only vetted dependencies at approved version ranges.', '0f1d0000-0000-0000-0000-0000000000a1', 'allowlist', '[{"type":"requirement","match":["requests>=2.31,<3","numpy>=1.26,<2","flask>=3"]}]'::jsonb, True, (SELECT id FROM users WHERE username='admin')),
+  ('fivpypicooldn001', 'supply-chain-cooldown', 'Hide releases newer than 14 days (dependency cooldown).', '0f1d0000-0000-0000-0000-0000000000a1', 'denylist', '[{"type":"cooldown","days":14}]'::jsonb, True, (SELECT id FROM users WHERE username='admin')),
+  ('fivpypinoint0001', 'no-internal-or-nightly', 'Keep private-looking and nightly packages off the index.', '0f1d0000-0000-0000-0000-0000000000a1', 'denylist', '[{"type":"project_name","match":["internal-*","*-nightly"],"pattern_kind":"glob"}]'::jsonb, True, (SELECT id FROM users WHERE username='admin')),
+  ('fivpypablock0001', 'block-known-vulnerable', 'Block specific versions with known CVEs.', '0f1d0000-0000-0000-0000-0000000000a2', 'denylist', '[{"type":"requirement","match":["requests==2.30.0","urllib3<1.26.5"]}]'::jsonb, True, (SELECT id FROM users WHERE username='dstufft')),
+  ('fivpypapy3110001', 'python-3.11-required', 'Only serve releases supporting Python 3.11.', '0f1d0000-0000-0000-0000-0000000000a2', 'denylist', '[{"type":"python_version","target":"3.11"}]'::jsonb, True, (SELECT id FROM users WHERE username='dstufft'));
+
+-- Quarantine one pypa policy so the admin-quarantine UX is testable out of the box.
+UPDATE filtered_index_policies SET
+  admin_disabled = True,
+  admin_disabled_reason = 'Reported for distributing a misleading version blocklist; under PyPI review.'
+  WHERE public_id = 'fivpypablock0001';
