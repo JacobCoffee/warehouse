@@ -1,0 +1,74 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% extends "warehouse:templates/manage/organization/manage_organization_base.html" %}
+{% from "warehouse:templates/manage/organization/index_policies/_fields.html" import index_policy_fields with context %}
+{% set user = request.user %}
+{% set title = gettext("Edit index policy") %}
+{% set active_tab = "index-policies" %}
+{% set can_manage_policies = request.has_permission(Permissions.OrganizationsIndexPoliciesManage) %}
+{% block title %}
+  {% trans organization_name=organization.name, policy_name=policy.name %}'{{ policy_name }}' in '{{ organization_name }}'{% endtrans %}
+{% endblock %}
+{% block main %}
+  <h2>
+    {{ policy.name }}
+    {% if not can_manage_policies %}
+      <span class="badge badge--neutral">{% trans %}View only{% endtrans %}</span>
+    {% endif %}
+  </h2>
+  <p class="package-snippet__meta">
+    <code>{{ request.route_url('api.simple.policy.index', policy_id=policy.public_id) }}</code>
+    &nbsp;·&nbsp;
+    <a href="{{ request.route_path('manage.organization.index_policies.export', organization_name=organization.normalized_name, policy_id=policy.public_id) }}">{% trans %}Export as JSON{% endtrans %}</a>
+  </p>
+  {% if policy.admin_disabled %}
+    <div class="callout-block callout-block--danger">
+      <p>
+        {% trans %}This policy has been quarantined by PyPI administrators and is not being served to installers.{% endtrans %}
+        {% if policy.admin_disabled_reason %}
+          <br>
+          <strong>{% trans %}Reason:{% endtrans %}</strong> {{ policy.admin_disabled_reason }}
+        {% endif %}
+      </p>
+    </div>
+  {% endif %}
+  {{ form_error_anchor(form) }}
+  <form method="post">
+    <input name="csrf_token"
+           type="hidden"
+           value="{{ request.session.get_csrf_token() }}">
+    {{ form_errors(form) }}
+    {{ index_policy_fields(form, readonly=not can_manage_policies) }}
+    {% if can_manage_policies %}
+      <button type="submit" class="button button--primary">{% trans %}Save policy{% endtrans %}</button>
+    {% endif %}
+    <a href="{{ request.route_path('manage.organization.index_policies', organization_name=organization.normalized_name) }}"
+       class="button">{% trans %}Back{% endtrans %}</a>
+  </form>
+  {% if can_manage_policies %}
+    <hr>
+    <section id="delete-index-policy">
+      <h2 class="sub-title">{% trans %}Delete policy{% endtrans %}</h2>
+      <p>
+        {% trans %}Deleting a policy immediately stops serving its filtered index view. This cannot be undone.{% endtrans %}
+      </p>
+      <form method="post"
+            action="{{ request.route_path('manage.organization.index_policies.edit', organization_name=organization.normalized_name, policy_id=policy.public_id) }}">
+        <input name="csrf_token"
+               type="hidden"
+               value="{{ request.session.get_csrf_token() }}">
+        <div class="form-group">
+          <label class="form-group__label" for="confirm_policy_name">
+            {% trans policy_name=policy.name %}Type '{{ policy_name }}' to confirm{% endtrans %}
+          </label>
+          <input name="confirm_policy_name"
+                 type="text"
+                 class="form-group__field"
+                 autocomplete="off"
+                 autocorrect="off"
+                 autocapitalize="off">
+        </div>
+        <button type="submit" class="button button--danger">{% trans %}Delete policy{% endtrans %}</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

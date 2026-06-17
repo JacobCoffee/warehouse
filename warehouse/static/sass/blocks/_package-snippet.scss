@@ -18,4 +18,11 @@
 
 .package-snippet {
   @include snippet.snippet(url("../images/white-cubes.png"), url("../images/white-cubes.svg"));
+
+  // A row of action buttons (e.g. Export / View) within a snippet.
+  &__buttons {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
 }

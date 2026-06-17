@@ -37,6 +37,7 @@ from warehouse.organizations.models import (
     OrganizationRoleType,
     OrganizationType,
 )
+from warehouse.policies.interfaces import IFilteredIndexPolicyService
 from warehouse.subscriptions.interfaces import IBillingService
 from warehouse.utils.paginate import paginate_url_factory
 
@@ -110,6 +111,10 @@ class OrganizationForm(wtforms.Form):
         validators=[
             wtforms.validators.InputRequired(message="Select organization type"),
         ],
+    )
+
+    index_policies_enabled = wtforms.BooleanField(
+        validators=[wtforms.validators.Optional()],
     )
 
 
@@ -1075,6 +1080,52 @@ def set_upload_limit(request):
             "admin.organization.detail",
             organization_id=organization.id,
         )
+    )
+
+
+@view_config(
+    route_name="admin.organization.index_policy.quarantine",
+    permission=Permissions.AdminOrganizationsWrite,
+    request_method="POST",
+    uses_session=True,
+    require_csrf=True,
+    require_methods=False,
+)
+def quarantine_index_policy(request):
+    organization = request.db.get(Organization, request.matchdict["organization_id"])
+    if organization is None:
+        raise HTTPNotFound
+
+    policy_service = request.find_service(IFilteredIndexPolicyService, context=None)
+    policy = policy_service.get_policy_by_public_id(request.matchdict["policy_id"])
+    if policy is None or policy.organization_id != organization.id:
+        raise HTTPNotFound
+
+    disable = request.POST.get("quarantine") == "true"
+    # Header safety (CR/LF stripping + length bound) is enforced where the
+    # reason is emitted, in ``policy_gone_response``.
+    reason = (request.POST.get("reason") or "").strip() or None
+    policy_service.set_admin_disabled(policy.id, disable, reason=reason)
+    organization.record_event(
+        tag=(
+            EventTag.Organization.IndexPolicyQuarantine
+            if disable
+            else EventTag.Organization.IndexPolicyUnquarantine
+        ),
+        request=request,
+        additional={
+            "policy_name": policy.name,
+            "policy_public_id": policy.public_id,
+            "reason": reason,
+            "quarantined_by_user_id": str(request.user.id),
+        },
+    )
+    request.session.flash(
+        f"{'Quarantined' if disable else 'Released'} index policy {policy.name!r}",
+        queue="success",
+    )
+    return HTTPSeeOther(
+        request.route_path("admin.organization.detail", organization_id=organization.id)
     )
 
 

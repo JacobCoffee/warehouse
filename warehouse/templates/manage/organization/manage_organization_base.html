@@ -15,7 +15,12 @@
       <nav aria-label="{% trans %}Breadcrumbs{% endtrans %}" class="breadcrumbs">
         <ul>
           <li class="breadcrumbs__breadcrumb">
-            <a href="{{ request.route_path('manage.organizations') }}">{% trans %}Your account{% endtrans %}</a>
+            {% if request.user in organization.users %}
+              <a href="{{ request.route_path('manage.organizations') }}">{% trans %}Your account{% endtrans %}</a>
+            {% else %}
+              {# Viewer is not a member (e.g. a site admin managing this org). #}
+              <a href="{{ request.route_path('admin.organization.detail', organization_id=organization.id) }}">{% trans %}Admin{% endtrans %}</a>
+            {% endif %}
           </li>
           {# Last breadcrumb can be overridden #}
           {% block breadcrumb %}

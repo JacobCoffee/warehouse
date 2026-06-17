@@ -114,6 +114,7 @@ class Permissions(StrEnum):
     OrganizationsRoleRemove = "organizations:role:remove"
     OrganizationProjectsAdd = "organizations:projects:add"
     OrganizationProjectsRemove = "organizations:projects:remove"  # TODO: unused?
+    OrganizationsIndexPoliciesManage = "organizations:index-policies:manage"
     OrganizationTeamsManage = "organizations:teams:manage"
     OrganizationTeamsRead = "organizations:teams:read"
 

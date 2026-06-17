@@ -4,6 +4,8 @@ import json
 
 import wtforms
 
+from webob.multidict import MultiDict
+
 from warehouse import forms
 from warehouse.accounts.forms import (
     NewEmailMixin,
@@ -800,6 +802,237 @@ class SaveTeamForm(wtforms.Form):
 
 class CreateTeamForm(SaveTeamForm):
     __params__ = SaveTeamForm.__params__
+
+
+class FilteredIndexPolicyForm(wtforms.Form):
+    """Structured editor for a Filtered Index View policy.
+
+    Presents one input per supported filter and assembles them into the policy
+    document validated by the shared schema. Raw JSON is reserved for the
+    separate import/export flow so day-to-day editing needs no JSON.
+    """
+
+    __params__ = [
+        "name",
+        "description",
+        "mode",
+        "requirements",
+        "name_patterns",
+        "name_pattern_kind",
+        "cooldown_days",
+        "python_version",
+    ]
+
+    name = wtforms.StringField(
+        validators=[
+            wtforms.validators.InputRequired(message=_("Specify a policy name")),
+            wtforms.validators.Length(
+                max=100,
+                message=_("Choose a policy name with 100 characters or less."),
+            ),
+        ]
+    )
+    description = wtforms.StringField(
+        validators=[
+            wtforms.validators.Optional(),
+            wtforms.validators.Length(max=400),
+        ]
+    )
+    mode = wtforms.SelectField(validators=[wtforms.validators.InputRequired()])
+    # One PEP 508 requirement per line, e.g. ``litestar>=2.0,<3``.
+    requirements = wtforms.TextAreaField(validators=[wtforms.validators.Optional()])
+    # Optional wildcard/prefix name patterns, e.g. ``internal-*``.
+    name_patterns = wtforms.TextAreaField(validators=[wtforms.validators.Optional()])
+    name_pattern_kind = wtforms.SelectField(
+        choices=[
+            ("glob", _("Wildcard pattern")),
+            ("prefix", _("Name starts with")),
+        ],
+        default="glob",
+    )
+    cooldown_days = wtforms.IntegerField(
+        validators=[
+            wtforms.validators.Optional(),
+            wtforms.validators.NumberRange(min=0, max=3650),
+        ]
+    )
+    python_version = wtforms.StringField(
+        validators=[
+            wtforms.validators.Optional(),
+            wtforms.validators.Regexp(
+                r"^\d+\.\d+$",
+                message=_("Use an 'X.Y' Python version, e.g. 3.11."),
+            ),
+        ]
+    )
+
+    def __init__(
+        self, *args, policy_service, organization_id, policy_id=None, **kwargs
+    ):
+        super().__init__(*args, **kwargs)
+        # Imported lazily to avoid an import cycle (this module is imported very
+        # early, before the policies package and its dependencies are ready).
+        from warehouse.policies.models import FilterMode  # noqa: PLC0415
+
+        self.mode.choices = [
+            (FilterMode.Denylist.value, _("Denylist — hide matching projects")),
+            (FilterMode.Allowlist.value, _("Allowlist — show only matching projects")),
+        ]
+        self.policy_service = policy_service
+        self.organization_id = organization_id
+        self.policy_id = policy_id
+        self.validated_document = None
+
+    def validate_name(self, field):
+        from packaging.utils import canonicalize_name  # noqa: PLC0415
+
+        normalized = canonicalize_name(field.data)
+        for policy in self.policy_service.get_policies_for_organization(
+            self.organization_id
+        ):
+            if policy.id == self.policy_id:
+                continue
+            if policy.normalized_name == normalized:
+                raise wtforms.validators.ValidationError(
+                    _("This policy name has already been used.")
+                )
+
+    @staticmethod
+    def _lines(field):
+        return [
+            line.strip() for line in (field.data or "").splitlines() if line.strip()
+        ]
+
+    def _build_rules(self):
+        rules = []
+        requirements = self._lines(self.requirements)
+        if requirements:
+            rules.append({"type": "requirement", "match": requirements})
+        patterns = self._lines(self.name_patterns)
+        if patterns:
+            rules.append(
+                {
+                    "type": "project_name",
+                    "match": patterns,
+                    "pattern_kind": self.name_pattern_kind.data,
+                }
+            )
+        if self.cooldown_days.data is not None:
+            rules.append({"type": "cooldown", "days": self.cooldown_days.data})
+        if self.python_version.data:
+            rules.append({"type": "python_version", "target": self.python_version.data})
+        return rules
+
+    def validate(self, extra_validators=None):
+        from warehouse.policies.schema import (  # noqa: PLC0415
+            SCHEMA_VERSION,
+            PolicyValidationError,
+            validate_policy_document,
+        )
+
+        if not super().validate(extra_validators):
+            return False
+        document = {
+            "schema_version": SCHEMA_VERSION,
+            "name": self.name.data,
+            "description": self.description.data or None,
+            "mode": self.mode.data,
+            "rules": self._build_rules(),
+        }
+        try:
+            self.validated_document = validate_policy_document(document)
+        except PolicyValidationError as exc:
+            self.requirements.errors.append(str(exc))
+            return False
+        return True
+
+    @classmethod
+    def from_policy(cls, policy, **kwargs):
+        """Return a form pre-filled from an existing policy's definition."""
+        from warehouse.policies.models import FilterMode  # noqa: PLC0415
+
+        data = {
+            "name": policy.name,
+            "description": policy.description or "",
+            "mode": FilterMode(policy.mode).value,
+            "name_pattern_kind": "glob",
+        }
+        requirements, patterns = [], []
+        for rule in policy.rules:
+            if rule["type"] == "requirement":
+                requirements = rule["match"]
+            elif rule["type"] == "project_name":
+                patterns = rule["match"]
+                data["name_pattern_kind"] = rule.get("pattern_kind", "glob")
+            elif rule["type"] == "cooldown":
+                data["cooldown_days"] = rule["days"]
+            elif rule["type"] == "python_version":
+                data["python_version"] = rule["target"]
+        data["requirements"] = "\n".join(requirements)
+        data["name_patterns"] = "\n".join(patterns)
+        return cls(formdata=MultiDict(data), **kwargs)
+
+
+class ImportFilteredIndexPolicyForm(wtforms.Form):
+    __params__ = ["policy_document"]
+
+    policy_document = wtforms.TextAreaField(
+        validators=[
+            wtforms.validators.InputRequired(message=_("Provide a policy document")),
+        ]
+    )
+
+    def __init__(self, *args, policy_service, organization_id, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.policy_service = policy_service
+        self.organization_id = organization_id
+        self.validated_document = None
+        self.raw_document = None
+
+    def validate_policy_document(self, field):
+        from warehouse.policies.schema import (  # noqa: PLC0415
+            PolicyValidationError,
+            validate_policy_document,
+        )
+
+        try:
+            document = json.loads(field.data)
+        except json.JSONDecodeError:
+            raise wtforms.validators.ValidationError(_("Must be valid JSON."))
+        try:
+            self.validated_document = validate_policy_document(document)
+        except PolicyValidationError as exc:
+            raise wtforms.validators.ValidationError(str(exc))
+        self.raw_document = document
+
+        from packaging.utils import canonicalize_name  # noqa: PLC0415
+
+        normalized = canonicalize_name(self.validated_document["name"])
+        for policy in self.policy_service.get_policies_for_organization(
+            self.organization_id
+        ):
+            if policy.normalized_name == normalized:
+                raise wtforms.validators.ValidationError(
+                    _("A policy with this name already exists.")
+                )
+
+
+class DeleteFilteredIndexPolicyForm(wtforms.Form):
+    __params__ = ["confirm_policy_name"]
+
+    confirm_policy_name = wtforms.StringField(
+        validators=[wtforms.validators.InputRequired()],
+    )
+
+    def __init__(self, *args, policy_name, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.policy_name = policy_name
+
+    def validate_confirm_policy_name(self, field):
+        if field.data != self.policy_name:
+            raise wtforms.validators.ValidationError(
+                _("Could not delete policy - names do not match.")
+            )
 
 
 class AddAlternateRepositoryForm(wtforms.Form):

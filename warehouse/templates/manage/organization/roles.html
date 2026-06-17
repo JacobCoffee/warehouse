@@ -189,6 +189,23 @@
             </td>
           {% endif %}
         </tr>
+        <tr>
+          <th scope="row">{% trans %}Manage index policies{% endtrans %}</th>
+          <td>
+            <i class="fa-solid fa-xmark"></i>
+          </td>
+          <td>
+            <i class="fa-solid fa-square-check"></i>
+          </td>
+          <td>
+            <i class="fa-solid fa-square-check"></i>
+          </td>
+          {% if organization.orgtype == OrganizationType.Company %}
+            <td>
+              <i class="fa-solid fa-xmark"></i>
+            </td>
+          {% endif %}
+        </tr>
       </tbody>
     </table>
   </details>

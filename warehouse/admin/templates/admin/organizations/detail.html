@@ -31,6 +31,14 @@
         </div>
         <div class="card-body">
 
+            <a
+              href="{{ request.route_path('manage.organization.index_policies', organization_name=organization.normalized_name) }}"
+              class="btn btn-primary btn-block {{ 'disabled' if not organization.index_policies_enabled }}"
+              title="{{ 'Enable Filtered Index Views above first' if not organization.index_policies_enabled else 'Manage this organization\'s index policies' }}"
+            >
+              <i class="icon fa fa-filter"></i> Manage Index Policies
+            </a>
+
             <button
               type="button"
               class="btn btn-danger btn-block"
@@ -152,6 +160,19 @@
                   {% endif %}
                 </div>
               </div>
+              <div class="form-group">
+                <label for="index_policies_enabled" class="col-sm-5 control-label">
+                  Filtered Index Views
+                </label>
+                <div class="col-sm-7">
+                  <div class="checkbox">
+                    <label>
+                      {{ form.index_policies_enabled(disabled=(not request.has_permission(Permissions.AdminOrganizationsWrite))) }}
+                      Allow this organization to manage Filtered Index Views
+                    </label>
+                  </div>
+                </div>
+              </div>
               {% if request.has_permission(Permissions.AdminOrganizationsWrite) %}
               <div class="form-group">
                 <div class="col-sm-offset-5 col-sm-7">
@@ -163,6 +184,67 @@
               {% endif %}
             </div>
           </form>
+        </div>
+      </div>
+
+      <div class="card" id="organization-index-policies">
+        <div class="card-header with-border">
+          <h3 class="card-title">Filtered Index Policies</h3>
+        </div>
+        <div class="card-body">
+          {% if organization.filtered_index_policies %}
+            <table class="table table-hover">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Mode</th>
+                  <th>Status</th>
+                  <th>Index path</th>
+                  <th class="text-right">Admin</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for policy in organization.filtered_index_policies %}
+                  <tr>
+                    <td>{{ policy.name }}</td>
+                    <td>{{ policy.mode }}</td>
+                    <td>
+                      {% if policy.admin_disabled %}
+                        <span class="label label-danger" title="{{ policy.admin_disabled_reason }}">Quarantined</span>
+                      {% elif policy.is_enabled %}
+                        <span class="label label-success">Enabled</span>
+                      {% else %}
+                        <span class="label label-default">Disabled</span>
+                      {% endif %}
+                    </td>
+                    <td><code>/policy/{{ policy.public_id }}/simple/</code></td>
+                    <td class="text-right">
+                      {% if request.has_permission(Permissions.AdminOrganizationsWrite) %}
+                        <form method="POST"
+                              action="{{ request.route_path('admin.organization.index_policy.quarantine', organization_id=organization.id, policy_id=policy.public_id) }}">
+                          <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+                          {% if policy.admin_disabled %}
+                            <input name="quarantine" type="hidden" value="false">
+                            <button type="submit" class="btn btn-warning">Release</button>
+                          {% else %}
+                            <input name="quarantine" type="hidden" value="true">
+                            <div class="input-group">
+                              <input name="reason" type="text" class="form-control" placeholder="Reason (shown to installers)" required>
+                              <span class="input-group-btn">
+                                <button type="submit" class="btn btn-danger">Quarantine</button>
+                              </span>
+                            </div>
+                          {% endif %}
+                        </form>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          {% else %}
+            <p class="no-bottom-padding">This organization has no filtered index policies.</p>
+          {% endif %}
         </div>
       </div>
 

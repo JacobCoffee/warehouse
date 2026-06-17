@@ -45,6 +45,7 @@ if typing.TYPE_CHECKING:
 
     from warehouse.oidc.models import PendingOIDCPublisher
     from warehouse.packaging.models import Project
+    from warehouse.policies.models import FilteredIndexPolicy
     from warehouse.subscriptions.models import StripeCustomer, StripeSubscription
 
 
@@ -343,6 +344,9 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     is_active: Mapped[bool_false] = mapped_column(
         comment="When True, the organization is active and all features are available.",
     )
+    index_policies_enabled: Mapped[bool_false] = mapped_column(
+        comment="When True, this organization may manage Filtered Index Views.",
+    )
     created: Mapped[datetime_now] = mapped_column(
         index=True,
         comment="Datetime the organization was created.",
@@ -402,6 +406,10 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     )
     pending_oidc_publishers: Mapped[list[PendingOIDCPublisher]] = relationship(
         back_populates="pypi_organization",
+    )
+    filtered_index_policies: Mapped[list[FilteredIndexPolicy]] = relationship(
+        back_populates="organization",
+        cascade="all, delete-orphan",
     )
 
     @property
@@ -480,9 +488,25 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                     Permissions.AdminOrganizationsRead,
                     Permissions.AdminOrganizationsWrite,
                     Permissions.AdminOrganizationsNameWrite,
+                    # Admins/support get *read-only* access to the member-facing
+                    # org UI; all mutations (including managing Filtered Index
+                    # Views) require an actual org role, so a site admin can view
+                    # but not change another organization's settings.
+                    Permissions.OrganizationsRead,
+                    Permissions.OrganizationTeamsRead,
                 ),
             ),
             (Allow, "group:moderators", Permissions.AdminOrganizationsRead),
+            (
+                Allow,
+                "group:support",
+                (
+                    # Support gets read-only visibility into the member-facing org
+                    # UI for assisting users; all mutations remain gated.
+                    Permissions.OrganizationsRead,
+                    Permissions.OrganizationTeamsRead,
+                ),
+            ),
         ]
 
         # Get all of the users for this organization.
@@ -511,6 +535,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                 # - Manage billing (Permissions.OrganizationsBillingManage)
                 # - Add project (Permissions.OrganizationProjectsAdd)
                 # - Remove project (Permissions.OrganizationProjectsRemove)
+                # - Manage index policies (OrganizationsIndexPoliciesManage)
                 # Disallowed:
                 # - (none)
                 acls.append(
@@ -526,6 +551,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                             Permissions.OrganizationsBillingManage,
                             Permissions.OrganizationProjectsAdd,
                             Permissions.OrganizationProjectsRemove,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     )
                 )
@@ -557,6 +583,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                 # - View team (Permissions.OrganizationTeamsRead)
                 # - Create/delete team and add/remove members (OrganizationTeamsManage)
                 # - Add project (Permissions.OrganizationProjectsAdd)
+                # - Manage index policies (OrganizationsIndexPoliciesManage)
                 # Disallowed:
                 # - Invite/remove organization member (Permissions.OrganizationsManage)
                 # - Manage billing (Permissions.OrganizationsBillingManage)
@@ -571,6 +598,7 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationTeamsManage,
                             Permissions.OrganizationProjectsAdd,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     )
                 )

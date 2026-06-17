@@ -99,8 +99,8 @@ msgid ""
 "different email."
 msgstr ""
 
-#: warehouse/accounts/forms.py:424 warehouse/manage/forms.py:130
-#: warehouse/manage/forms.py:818
+#: warehouse/accounts/forms.py:424 warehouse/manage/forms.py:132
+#: warehouse/manage/forms.py:1051
 msgid "The name is too long. Choose a name with 100 characters or less."
 msgstr ""
 
@@ -410,31 +410,31 @@ msgstr ""
 msgid "Banner Preview"
 msgstr ""
 
-#: warehouse/manage/forms.py:289
+#: warehouse/manage/forms.py:291
 msgid "Specify an association ID"
 msgstr ""
 
-#: warehouse/manage/forms.py:290
+#: warehouse/manage/forms.py:292
 msgid "Association must be specified by ID"
 msgstr ""
 
-#: warehouse/manage/forms.py:305
+#: warehouse/manage/forms.py:307
 msgid "No account association with given ID"
 msgstr ""
 
-#: warehouse/manage/forms.py:310
+#: warehouse/manage/forms.py:312
 msgid "This association does not belong to you"
 msgstr ""
 
-#: warehouse/manage/forms.py:414
+#: warehouse/manage/forms.py:416
 msgid "Provide your response to the request."
 msgstr ""
 
-#: warehouse/manage/forms.py:456
+#: warehouse/manage/forms.py:458
 msgid "Choose an organization account name with 50 characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:464
+#: warehouse/manage/forms.py:466
 msgid ""
 "The organization account name is invalid. Organization account names must"
 " be composed of letters, numbers, dots, hyphens and underscores. And must"
@@ -442,103 +442,151 @@ msgid ""
 "organization account name."
 msgstr ""
 
-#: warehouse/manage/forms.py:487
+#: warehouse/manage/forms.py:489
 msgid ""
 "This organization account name has already been used. Choose a different "
 "organization account name."
 msgstr ""
 
-#: warehouse/manage/forms.py:502
+#: warehouse/manage/forms.py:504
 msgid ""
 "You have already submitted an application for that name. Choose a "
 "different organization account name."
 msgstr ""
 
-#: warehouse/manage/forms.py:536
+#: warehouse/manage/forms.py:538
 msgid "Select project"
 msgstr ""
 
-#: warehouse/manage/forms.py:541 warehouse/oidc/forms/_core.py:36
+#: warehouse/manage/forms.py:543 warehouse/oidc/forms/_core.py:36
 #: warehouse/oidc/forms/gitlab.py:54
 msgid "Specify project name"
 msgstr ""
 
-#: warehouse/manage/forms.py:545
+#: warehouse/manage/forms.py:547
 msgid ""
 "Start and end with a letter or numeral containing only ASCII numeric and "
 "'.', '_' and '-'."
 msgstr ""
 
-#: warehouse/manage/forms.py:552
+#: warehouse/manage/forms.py:554
 msgid "This project name has already been used. Choose a different project name."
 msgstr ""
 
-#: warehouse/manage/forms.py:585
+#: warehouse/manage/forms.py:587
 msgid "Cannot transfer to Company Organization with inactive billing"
 msgstr ""
 
-#: warehouse/manage/forms.py:638
+#: warehouse/manage/forms.py:640
 msgid ""
 "The organization name is too long. Choose a organization name with 100 "
 "characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:650
+#: warehouse/manage/forms.py:652
 msgid ""
 "The organization URL is too long. Choose a organization URL with 400 "
 "characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:656
+#: warehouse/manage/forms.py:658
 msgid "The organization URL must start with http:// or https://"
 msgstr ""
 
-#: warehouse/manage/forms.py:668
+#: warehouse/manage/forms.py:670
 msgid ""
 "The organization description is too long. Choose a organization "
 "description with 400 characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:711
+#: warehouse/manage/forms.py:713
 msgid ""
 "We don't need to know quite that much :), limit your usage description to"
 " 1024 characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:733
+#: warehouse/manage/forms.py:735
 #, python-format
 msgid ""
 "You have already submitted the maximum number of Organization requests "
 "(%s)."
 msgstr ""
 
-#: warehouse/manage/forms.py:763
+#: warehouse/manage/forms.py:765
 msgid "Choose a team name with 50 characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:770
+#: warehouse/manage/forms.py:772
 msgid ""
 "The team name is invalid. Team names cannot start or end with a space, "
 "period, underscore, hyphen, or slash. Choose a different team name."
 msgstr ""
 
-#: warehouse/manage/forms.py:797
+#: warehouse/manage/forms.py:799
 msgid "This team name has already been used. Choose a different team name."
 msgstr ""
 
-#: warehouse/manage/forms.py:813
-msgid "Specify your alternate repository name"
-msgstr ""
-
-#: warehouse/manage/forms.py:826
-msgid "Specify your alternate repository URL"
+#: warehouse/manage/forms.py:828
+msgid "Specify a policy name"
 msgstr ""
 
 #: warehouse/manage/forms.py:831
+msgid "Choose a policy name with 100 characters or less."
+msgstr ""
+
+#: warehouse/manage/forms.py:848
+msgid "Wildcard pattern"
+msgstr ""
+
+#: warehouse/manage/forms.py:849
+msgid "Name starts with"
+msgstr ""
+
+#: warehouse/manage/forms.py:864
+msgid "Use an 'X.Y' Python version, e.g. 3.11."
+msgstr ""
+
+#: warehouse/manage/forms.py:878
+msgid "Denylist — hide matching projects"
+msgstr ""
+
+#: warehouse/manage/forms.py:879
+msgid "Allowlist — show only matching projects"
+msgstr ""
+
+#: warehouse/manage/forms.py:897
+msgid "This policy name has already been used."
+msgstr ""
+
+#: warehouse/manage/forms.py:981
+msgid "Provide a policy document"
+msgstr ""
+
+#: warehouse/manage/forms.py:1001
+msgid "Must be valid JSON."
+msgstr ""
+
+#: warehouse/manage/forms.py:1016
+msgid "A policy with this name already exists."
+msgstr ""
+
+#: warehouse/manage/forms.py:1034
+msgid "Could not delete policy - names do not match."
+msgstr ""
+
+#: warehouse/manage/forms.py:1046
+msgid "Specify your alternate repository name"
+msgstr ""
+
+#: warehouse/manage/forms.py:1059
+msgid "Specify your alternate repository URL"
+msgstr ""
+
+#: warehouse/manage/forms.py:1064
 msgid "The URL is too long. Choose a URL with 400 characters or less."
 msgstr ""
 
-#: warehouse/manage/forms.py:845
+#: warehouse/manage/forms.py:1078
 msgid ""
 "The description is too long. Choose a description with 400 characters or "
 "less."
@@ -1712,6 +1760,8 @@ msgstr ""
 #: warehouse/templates/manage/account/totp-provision.html:60
 #: warehouse/templates/manage/account/webauthn-provision.html:37
 #: warehouse/templates/manage/organization/activate_subscription.html:22
+#: warehouse/templates/manage/organization/index_policies.html:101
+#: warehouse/templates/manage/organization/index_policies/_fields.html:13
 #: warehouse/templates/manage/organization/projects.html:109
 #: warehouse/templates/manage/organization/projects.html:130
 #: warehouse/templates/manage/organization/publishing.html:23
@@ -1732,8 +1782,8 @@ msgstr ""
 #: warehouse/templates/manage/organization/publishing.html:333
 #: warehouse/templates/manage/organization/publishing.html:350
 #: warehouse/templates/manage/organization/publishing.html:369
-#: warehouse/templates/manage/organization/roles.html:398
-#: warehouse/templates/manage/organization/roles.html:417
+#: warehouse/templates/manage/organization/roles.html:415
+#: warehouse/templates/manage/organization/roles.html:434
 #: warehouse/templates/manage/organization/settings.html:35
 #: warehouse/templates/manage/organization/settings.html:64
 #: warehouse/templates/manage/organization/settings.html:87
@@ -1868,8 +1918,8 @@ msgstr ""
 #: warehouse/templates/email/organization-member-removed/body.html:14
 #: warehouse/templates/email/organization-member-role-changed/body.html:14
 #: warehouse/templates/manage/account.html:272
-#: warehouse/templates/manage/organization/roles.html:291
-#: warehouse/templates/manage/organization/roles.html:401
+#: warehouse/templates/manage/organization/roles.html:308
+#: warehouse/templates/manage/organization/roles.html:418
 #: warehouse/templates/manage/project/roles.html:171
 #: warehouse/templates/manage/project/roles.html:250
 #: warehouse/templates/manage/project/roles.html:346
@@ -1919,8 +1969,8 @@ msgstr ""
 
 #: warehouse/templates/accounts/profile.html:15
 #: warehouse/templates/manage/account.html:245
-#: warehouse/templates/manage/organization/roles.html:211
-#: warehouse/templates/manage/organization/roles.html:302
+#: warehouse/templates/manage/organization/roles.html:228
+#: warehouse/templates/manage/organization/roles.html:319
 #: warehouse/templates/manage/project/roles.html:181
 #: warehouse/templates/manage/project/roles.html:260
 #: warehouse/templates/manage/team/roles.html:45
@@ -2096,6 +2146,7 @@ msgstr ""
 #: warehouse/templates/accounts/register.html:67
 #: warehouse/templates/manage/account.html:149
 #: warehouse/templates/manage/account.html:635
+#: warehouse/templates/manage/organization/index_policies/_fields.html:12
 #: warehouse/templates/manage/project/history.html:284
 #: warehouse/templates/manage/project/history.html:295
 #: warehouse/templates/manage/project/history.html:306
@@ -2509,9 +2560,9 @@ msgstr ""
 #: warehouse/templates/email/organization-member-added/body.html:17
 #: warehouse/templates/email/organization-member-invited/body.html:17
 #: warehouse/templates/manage/organization/roles.html:46
-#: warehouse/templates/manage/organization/roles.html:200
-#: warehouse/templates/manage/organization/roles.html:248
-#: warehouse/templates/manage/organization/roles.html:415
+#: warehouse/templates/manage/organization/roles.html:217
+#: warehouse/templates/manage/organization/roles.html:265
+#: warehouse/templates/manage/organization/roles.html:432
 #: warehouse/templates/manage/project/roles.html:59
 #: warehouse/templates/manage/project/roles.html:133
 #: warehouse/templates/manage/project/roles.html:214
@@ -3093,6 +3144,7 @@ msgid "Close"
 msgstr ""
 
 #: warehouse/templates/includes/current-user-indicator.html:40
+#: warehouse/templates/manage/organization/manage_organization_base.html:22
 msgid "Admin"
 msgstr ""
 
@@ -3271,36 +3323,41 @@ msgstr ""
 msgid "Email"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:2
+#: warehouse/templates/includes/manage/manage-organization-menu.html:7
 #, python-format
 msgid "Navigation for managing %(organization)s"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:9
+#: warehouse/templates/includes/manage/manage-organization-menu.html:15
 #: warehouse/templates/includes/manage/manage-team-menu.html:9
+#: warehouse/templates/manage/organization/index_policies/_fields.html:32
 #: warehouse/templates/manage/organization/projects.html:11
 #: warehouse/templates/manage/team/projects.html:11
 msgid "Projects"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:18
+#: warehouse/templates/includes/manage/manage-organization-menu.html:24
 #: warehouse/templates/manage/organization/roles.html:24
 msgid "People"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:27
+#: warehouse/templates/includes/manage/manage-organization-menu.html:33
 #: warehouse/templates/manage/organization/teams.html:11
 msgid "Teams"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:37
+#: warehouse/templates/includes/manage/manage-organization-menu.html:42
 #: warehouse/templates/includes/manage/manage-project-menu.html:49
 #: warehouse/templates/manage/manage_base.html:265
 #: warehouse/templates/manage/manage_base.html:307
 msgid "Publishing"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:45
+#: warehouse/templates/includes/manage/manage-organization-menu.html:51
+msgid "Index policies"
+msgstr ""
+
+#: warehouse/templates/includes/manage/manage-organization-menu.html:61
 #: warehouse/templates/includes/manage/manage-project-menu.html:31
 #: warehouse/templates/includes/manage/manage-team-menu.html:28
 #: warehouse/templates/manage/account.html:657
@@ -3311,7 +3368,7 @@ msgstr ""
 msgid "Security history"
 msgstr ""
 
-#: warehouse/templates/includes/manage/manage-organization-menu.html:54
+#: warehouse/templates/includes/manage/manage-organization-menu.html:69
 #: warehouse/templates/includes/manage/manage-project-menu.html:57
 #: warehouse/templates/includes/manage/manage-team-menu.html:37
 msgid "Settings"
@@ -3791,9 +3848,9 @@ msgstr ""
 #: warehouse/templates/manage/manage_base.html:91
 #: warehouse/templates/manage/manage_base.html:95
 #: warehouse/templates/manage/manage_base.html:617
-#: warehouse/templates/manage/organization/roles.html:276
-#: warehouse/templates/manage/organization/roles.html:280
-#: warehouse/templates/manage/organization/roles.html:291
+#: warehouse/templates/manage/organization/roles.html:293
+#: warehouse/templates/manage/organization/roles.html:297
+#: warehouse/templates/manage/organization/roles.html:308
 #: warehouse/templates/manage/project/roles.html:91
 #: warehouse/templates/manage/project/roles.html:160
 #: warehouse/templates/manage/project/roles.html:171
@@ -3961,6 +4018,7 @@ msgstr ""
 
 #: warehouse/templates/manage/account.html:713
 #: warehouse/templates/manage/account.html:732
+#: warehouse/templates/manage/organization/index_policies/edit.html:29
 #: warehouse/templates/manage/project/history.html:247
 #: warehouse/templates/manage/unverified-account.html:349
 #: warehouse/templates/manage/unverified-account.html:368
@@ -4374,6 +4432,7 @@ msgid "Delete your PyPI account"
 msgstr ""
 
 #: warehouse/templates/manage/manage_base.html:4
+#: warehouse/templates/manage/organization/index_policies.html:60
 #: warehouse/templates/manage/organization/projects.html:50
 #: warehouse/templates/manage/organization/projects.html:56
 #: warehouse/templates/manage/organization/teams.html:39
@@ -4550,7 +4609,7 @@ msgid "Breadcrumbs"
 msgstr ""
 
 #: warehouse/templates/manage/manage_base.html:224
-#: warehouse/templates/manage/organization/manage_organization_base.html:18
+#: warehouse/templates/manage/organization/manage_organization_base.html:19
 #: warehouse/templates/manage/project/manage_project_base.html:17
 #: warehouse/templates/manage/team/manage_team_base.html:17
 msgid "Your account"
@@ -4741,7 +4800,7 @@ msgid "Inactive"
 msgstr ""
 
 #: warehouse/templates/manage/organization/roles.html:48
-#: warehouse/templates/manage/organization/roles.html:232
+#: warehouse/templates/manage/organization/roles.html:249
 #: warehouse/templates/manage/organizations.html:88
 msgid "Manager"
 msgstr ""
@@ -4749,7 +4808,7 @@ msgstr ""
 #: warehouse/templates/manage/account/publishing.html:37
 #: warehouse/templates/manage/organization/publishing.html:34
 #: warehouse/templates/manage/organization/roles.html:49
-#: warehouse/templates/manage/organization/roles.html:234
+#: warehouse/templates/manage/organization/roles.html:251
 #: warehouse/templates/manage/organizations.html:91
 #: warehouse/templates/manage/project/publishing.html:42
 #: warehouse/templates/manage/project/roles.html:48
@@ -4762,7 +4821,7 @@ msgid "Owner"
 msgstr ""
 
 #: warehouse/templates/manage/organization/roles.html:51
-#: warehouse/templates/manage/organization/roles.html:236
+#: warehouse/templates/manage/organization/roles.html:253
 #: warehouse/templates/manage/organizations.html:94
 msgid "Billing Manager"
 msgstr ""
@@ -4771,6 +4830,7 @@ msgstr ""
 msgid "View this organization"
 msgstr ""
 
+#: warehouse/templates/manage/organization/index_policies.html:62
 #: warehouse/templates/manage/organization/projects.html:62
 #: warehouse/templates/manage/organization/projects.html:67
 #: warehouse/templates/manage/organization/teams.html:44
@@ -5413,41 +5473,41 @@ msgid ""
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:414
-#: warehouse/templates/manage/organization/publishing.html:414
+#: warehouse/templates/manage/organization/publishing.html:413
 msgid "Pending project name"
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:415
-#: warehouse/templates/manage/organization/publishing.html:415
+#: warehouse/templates/manage/organization/publishing.html:414
 #: warehouse/templates/manage/project/publishing.html:375
 msgid "Publisher"
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:416
-#: warehouse/templates/manage/organization/publishing.html:416
+#: warehouse/templates/manage/organization/publishing.html:415
 #: warehouse/templates/manage/project/publishing.html:376
 msgid "Details"
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:426
-#: warehouse/templates/manage/organization/publishing.html:426
+#: warehouse/templates/manage/organization/publishing.html:425
 msgid ""
 "No pending publishers are currently configured. Publishers for projects "
 "that don't exist yet can be added below."
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:433
-#: warehouse/templates/manage/organization/publishing.html:431
+#: warehouse/templates/manage/organization/publishing.html:435
 msgid "Add a new pending publisher"
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:435
-#: warehouse/templates/manage/organization/publishing.html:432
+#: warehouse/templates/manage/organization/publishing.html:436
 msgid "You can use this page to register \"pending\" trusted publishers."
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:440
-#: warehouse/templates/manage/organization/publishing.html:434
+#: warehouse/templates/manage/organization/publishing.html:438
 #, python-format
 msgid ""
 "These publishers behave similarly to trusted publishers registered "
@@ -5459,7 +5519,7 @@ msgid ""
 msgstr ""
 
 #: warehouse/templates/manage/account/publishing.html:450
-#: warehouse/templates/manage/organization/publishing.html:444
+#: warehouse/templates/manage/organization/publishing.html:448
 msgid ""
 "Configuring a \"pending\" publisher for a project name does "
 "<strong>not</strong> reserve that name. Until the project is created, any"
@@ -5531,7 +5591,7 @@ msgid "Download as file"
 msgstr ""
 
 #: warehouse/templates/manage/account/recovery_codes-provision.html:61
-#: warehouse/templates/manage/organization/roles.html:266
+#: warehouse/templates/manage/organization/roles.html:283
 #: warehouse/templates/manage/project/roles.html:149
 #: warehouse/templates/manage/project/roles.html:229
 msgid "Save"
@@ -6114,12 +6174,88 @@ msgstr ""
 msgid "Security history for %(source_name)s"
 msgstr ""
 
+#: warehouse/templates/manage/organization/index_policies.html:5
+#: warehouse/templates/manage/organization/index_policies.html:16
+msgid "Filtered index views"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:12
+#, python-format
+msgid "Manage '%(organization_name)s' index policies"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:20
+msgid ""
+"Filtered index views let installers that opt in receive a policy-filtered"
+" view of PyPI. Point an installer at a policy's index URL to apply its "
+"filters."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:31
+#: warehouse/templates/manage/organization/index_policies.html:42
+msgid "Quarantined by PyPI"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:33
+msgid "Enabled"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:35
+msgid "Disabled"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:55
+msgid "Export this policy as JSON"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:55
+msgid "Export"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:58
+msgid "Manage this policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:58
+msgid "View this policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:70
+msgid "There are no index policies in your organization yet."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:78
+msgid "Create a policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:85
+msgid "Create policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:91
+msgid "Import a policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:92
+msgid ""
+"Paste a policy document exported from another organization to copy it "
+"here."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:100
+msgid "Policy document (JSON)"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies.html:106
+msgid "Import policy"
+msgstr ""
+
 #: warehouse/templates/manage/organization/manage_organization_base.html:8
 #, python-format
 msgid "Manage '%(organization_name)s'"
 msgstr ""
 
-#: warehouse/templates/manage/organization/manage_organization_base.html:39
+#: warehouse/templates/manage/organization/manage_organization_base.html:44
 msgid "Back to organizations"
 msgstr ""
 
@@ -6240,12 +6376,12 @@ msgid ""
 "yet. They can be used to create a new project on first upload."
 msgstr ""
 
-#: warehouse/templates/manage/organization/publishing.html:411
+#: warehouse/templates/manage/organization/publishing.html:410
 msgid "Pending publishers for this organization"
 msgstr ""
 
-#: warehouse/templates/manage/organization/publishing.html:477
-msgid "You must be an organization owner to manage trusted publishers."
+#: warehouse/templates/manage/organization/publishing.html:431
+msgid "You have read-only access to this organization's trusted publishers."
 msgstr ""
 
 #: warehouse/templates/manage/organization/roles.html:5
@@ -6261,7 +6397,7 @@ msgstr ""
 
 #: warehouse/templates/manage/organization/roles.html:11
 #: warehouse/templates/manage/organization/roles.html:17
-#: warehouse/templates/manage/organization/roles.html:201
+#: warehouse/templates/manage/organization/roles.html:218
 #: warehouse/templates/manage/project/roles.html:11
 #: warehouse/templates/manage/project/roles.html:17
 #: warehouse/templates/manage/project/roles.html:60
@@ -6300,7 +6436,7 @@ msgid "Organization Role Permissions Matrix"
 msgstr ""
 
 #: warehouse/templates/manage/organization/roles.html:47
-#: warehouse/templates/manage/organization/roles.html:230
+#: warehouse/templates/manage/organization/roles.html:247
 #: warehouse/templates/manage/project/roles.html:343
 msgid "Member"
 msgstr ""
@@ -6337,138 +6473,142 @@ msgstr ""
 msgid "Delete projects"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:196
+#: warehouse/templates/manage/organization/roles.html:193
+msgid "Manage index policies"
+msgstr ""
+
+#: warehouse/templates/manage/organization/roles.html:213
 #: warehouse/templates/manage/team/roles.html:32
 #, python-format
 msgid "Users who can manage %(organization_name)s"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:199
-#: warehouse/templates/manage/organization/roles.html:396
+#: warehouse/templates/manage/organization/roles.html:216
+#: warehouse/templates/manage/organization/roles.html:413
 #: warehouse/templates/manage/project/roles.html:395
 #: warehouse/templates/manage/team/roles.html:35
 #: warehouse/templates/manage/team/roles.html:102
 msgid "User"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:265
+#: warehouse/templates/manage/organization/roles.html:282
 #: warehouse/templates/manage/project/roles.html:148
 #: warehouse/templates/manage/project/roles.html:228
 msgid "Save role"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:275
+#: warehouse/templates/manage/organization/roles.html:292
 msgid "Cannot remove other people from the organization"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:279
+#: warehouse/templates/manage/organization/roles.html:296
 #: warehouse/templates/manage/project/roles.html:238
 msgid "Cannot remove yourself as Sole Owner"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:286
+#: warehouse/templates/manage/organization/roles.html:303
 #, python-format
 msgid "Remove %(user)s from this organization."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:289
+#: warehouse/templates/manage/organization/roles.html:306
 #, python-format
 msgid "Remove %(user)s from this organization"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:320
+#: warehouse/templates/manage/organization/roles.html:337
 #: warehouse/templates/manage/project/roles.html:278
 msgid "Invite pending"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:322
+#: warehouse/templates/manage/organization/roles.html:339
 #: warehouse/templates/manage/project/roles.html:280
 msgid "Invite expired"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:332
+#: warehouse/templates/manage/organization/roles.html:349
 #, python-format
 msgid "Revoke invitation for %(user)s."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:335
+#: warehouse/templates/manage/organization/roles.html:352
 #: warehouse/templates/manage/project/roles.html:289
 #: warehouse/templates/manage/project/roles.html:292
 #, python-format
 msgid "Revoke invitation for %(user)s"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:337
+#: warehouse/templates/manage/organization/roles.html:354
 #: warehouse/templates/manage/project/roles.html:294
 msgid "Revoke invite"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:340
+#: warehouse/templates/manage/organization/roles.html:357
 #, python-format
 msgid "Re-send invitation for %(user)s."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:343
+#: warehouse/templates/manage/organization/roles.html:360
 #, python-format
 msgid "Re-send invitation for %(user)s"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:345
+#: warehouse/templates/manage/organization/roles.html:362
 msgid "Re-send"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:347
+#: warehouse/templates/manage/organization/roles.html:364
 #, python-format
 msgid "Delete expired invitation for %(user)s."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:350
+#: warehouse/templates/manage/organization/roles.html:367
 #, python-format
 msgid "Delete expired invitation for %(user)s"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:352
+#: warehouse/templates/manage/organization/roles.html:369
 #: warehouse/templates/manage/project/release.html:115
 #: warehouse/templates/manage/project/releases.html:116
 #: warehouse/templates/manage/project/settings.html:239
 msgid "Delete"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:361
+#: warehouse/templates/manage/organization/roles.html:378
 msgid "Invite member"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:366
+#: warehouse/templates/manage/organization/roles.html:383
 msgid "Billing Notice:"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:367
+#: warehouse/templates/manage/organization/roles.html:384
 msgid ""
 "Accepted invitations will result in an additional $5 per user per month "
 "billing charge."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:373
+#: warehouse/templates/manage/organization/roles.html:390
 msgid "Seat Usage:"
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:374
+#: warehouse/templates/manage/organization/roles.html:391
 #, python-format
 msgid "%(current)s of %(limit)s seats used."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:377
+#: warehouse/templates/manage/organization/roles.html:394
 #, python-format
 msgid "%(available)s seats available."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:379
+#: warehouse/templates/manage/organization/roles.html:396
 msgid ""
 "You have exceeded your seat limit. Invited members can still accept "
 "invitations."
 msgstr ""
 
-#: warehouse/templates/manage/organization/roles.html:427
+#: warehouse/templates/manage/organization/roles.html:444
 #: warehouse/templates/manage/project/roles.html:426
 msgid "Invite"
 msgstr ""
@@ -6689,6 +6829,109 @@ msgstr ""
 msgid ""
 "Owners and managers of this organization can create a team for the "
 "organization and manage team members, team projects, and team settings."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:19
+#: warehouse/templates/manage/project/settings.html:214
+msgid "Description"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:24
+msgid "Filter mode"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:27
+msgid ""
+"A denylist hides matching projects/versions; an allowlist shows only "
+"matching projects/versions."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:35
+msgid ""
+"One requirement per line, like a requirements file: a project name with "
+"an optional version specifier (e.g. <code>litestar&gt;=2.0,&lt;3</code> "
+"or <code>requests</code>)."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:40
+msgid "Name patterns (advanced)"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:43
+msgid ""
+"Optional. One name pattern per line for matching many projects at once "
+"(e.g. <code>internal-*</code>). Applies to all versions."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:48
+msgid "Pattern type"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:53
+msgid "Dependency cooldown (days)"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:56
+msgid ""
+"Hide releases and files uploaded within this many days. Leave blank to "
+"disable."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:61
+msgid "Python version support"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/_fields.html:64
+msgid ""
+"Only show releases supporting this Python version (e.g. 3.11). Leave "
+"blank to disable."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:5
+msgid "Edit index policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:9
+#, python-format
+msgid "'%(policy_name)s' in '%(organization_name)s'"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:15
+msgid "View only"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:21
+msgid "Export as JSON"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:26
+msgid ""
+"This policy has been quarantined by PyPI administrators and is not being "
+"served to installers."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:42
+msgid "Save policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:45
+msgid "Back"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:50
+#: warehouse/templates/manage/organization/index_policies/edit.html:70
+msgid "Delete policy"
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:52
+msgid ""
+"Deleting a policy immediately stops serving its filtered index view. This"
+" cannot be undone."
+msgstr ""
+
+#: warehouse/templates/manage/organization/index_policies/edit.html:61
+#, python-format
+msgid "Type '%(policy_name)s' to confirm"
 msgstr ""
 
 #: warehouse/templates/manage/project/documentation.html:5
@@ -7675,10 +7918,6 @@ msgstr ""
 #: warehouse/templates/manage/project/settings.html:208
 #, python-format
 msgid "Alternate repository locations for %(project_name)s"
-msgstr ""
-
-#: warehouse/templates/manage/project/settings.html:214
-msgid "Description"
 msgstr ""
 
 #: warehouse/templates/manage/project/settings.html:230

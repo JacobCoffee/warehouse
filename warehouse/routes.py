@@ -358,6 +358,27 @@ def includeme(config):
         domain=warehouse,
     )
     config.add_route(
+        "manage.organization.index_policies",
+        "/manage/organization/{organization_name}/index-policies/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    config.add_route(
+        "manage.organization.index_policies.edit",
+        "/manage/organization/{organization_name}/index-policies/{policy_id}/edit/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    config.add_route(
+        "manage.organization.index_policies.export",
+        "/manage/organization/{organization_name}/index-policies/{policy_id}/export/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    config.add_route(
         "manage.organization.roles",
         "/manage/organization/{organization_name}/people/",
         factory="warehouse.organizations.models:OrganizationFactory",
@@ -632,6 +653,21 @@ def includeme(config):
         domain=warehouse,
     )
 
+    # Filtered Index View variants of the simple index, served under a
+    # `/policy/{policy_id}/` path prefix on the canonical domain.
+    config.add_route(
+        "api.simple.policy.index",
+        "/policy/{policy_id}/simple/",
+        domain=warehouse,
+    )
+    config.add_route(
+        "api.simple.policy.detail",
+        "/policy/{policy_id}/simple/{name}/",
+        factory="warehouse.packaging.models:ProjectFactory",
+        traverse="/{name}/",
+        domain=warehouse,
+    )
+
     config.add_route(
         "api.echo",
         "/danger-api/echo",
@@ -702,6 +738,32 @@ def includeme(config):
     config.add_route(
         "legacy.api.json.release_slash",
         "/pypi/{name}/{version}/json/",
+        factory="warehouse.legacy.api.json.release_factory",
+        domain=warehouse,
+    )
+
+    # Filtered Index View variants of the legacy JSON API.
+    config.add_route(
+        "legacy.api.json.policy.project",
+        "/policy/{policy_id}/pypi/{name}/json",
+        factory="warehouse.legacy.api.json.latest_release_factory",
+        domain=warehouse,
+    )
+    config.add_route(
+        "legacy.api.json.policy.project_slash",
+        "/policy/{policy_id}/pypi/{name}/json/",
+        factory="warehouse.legacy.api.json.latest_release_factory",
+        domain=warehouse,
+    )
+    config.add_route(
+        "legacy.api.json.policy.release",
+        "/policy/{policy_id}/pypi/{name}/{version}/json",
+        factory="warehouse.legacy.api.json.release_factory",
+        domain=warehouse,
+    )
+    config.add_route(
+        "legacy.api.json.policy.release_slash",
+        "/policy/{policy_id}/pypi/{name}/{version}/json/",
         factory="warehouse.legacy.api.json.release_factory",
         domain=warehouse,
     )

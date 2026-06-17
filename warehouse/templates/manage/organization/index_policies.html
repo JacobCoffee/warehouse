@@ -1,0 +1,110 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% extends "manage_organization_base.html" %}
+{% from "warehouse:templates/manage/organization/index_policies/_fields.html" import index_policy_fields with context %}
+{% set user = request.user %}
+{% set title = gettext("Filtered index views") %}
+{% set active_tab = "index-policies" %}
+{# `can_manage` drives the shared org menu (Publishing/History) — keep it the
+   standard org-manage permission. Policy controls use their own check. #}
+{% set can_manage = request.has_permission(Permissions.OrganizationsManage) %}
+{% set can_manage_policies = request.has_permission(Permissions.OrganizationsIndexPoliciesManage) %}
+{% block title %}
+  {% trans organization_name=organization.name %}Manage '{{ organization_name }}' index policies{% endtrans %}
+{% endblock %}
+{% block main %}
+  <h2>
+    {% trans %}Filtered index views{% endtrans %}
+    <span class="badge badge--neutral">{{ policies|length }}</span>
+  </h2>
+  <p>
+    {% trans %}Filtered index views let installers that opt in receive a policy-filtered view of PyPI. Point an installer at a policy's index URL to apply its filters.{% endtrans %}
+  </p>
+  <div class="package-list">
+    {% for policy in policies %}
+      <div class="package-snippet">
+        <div class="split-layout split-layout--no-wrap split-layout--wrap-on-tablet">
+          <div>
+            <h3 class="package-snippet__title">
+              {{ policy.name }}
+              {% if policy.admin_disabled %}
+                <span class="badge badge--danger"
+                      title="{{ policy.admin_disabled_reason }}">{% trans %}Quarantined by PyPI{% endtrans %}</span>
+              {% elif policy.is_enabled %}
+                <span class="badge badge--success">{% trans %}Enabled{% endtrans %}</span>
+              {% else %}
+                <span class="badge badge--warning">{% trans %}Disabled{% endtrans %}</span>
+              {% endif %}
+              <span class="badge badge--neutral">{{ policy.mode }}</span>
+            </h3>
+            {% if policy.description %}<p class="package-snippet__meta">{{ policy.description }}</p>{% endif %}
+            {% if policy.admin_disabled %}
+              <p class="package-snippet__meta">
+                <strong>{% trans %}Quarantined by PyPI{% endtrans %}
+                  {% if policy.admin_disabled_reason %}:{% endif %}
+                </strong>
+                {% if policy.admin_disabled_reason %}{{ policy.admin_disabled_reason }}{% endif %}
+              </p>
+            {% endif %}
+            <p class="package-snippet__meta">
+              <code>{{ request.route_url('api.simple.policy.index', policy_id=policy.public_id) }}</code>
+            </p>
+          </div>
+          <div class="package-snippet__buttons">
+            <a href="{{ request.route_path('manage.organization.index_policies.export', organization_name=organization.normalized_name, policy_id=policy.public_id) }}"
+               class="button"
+               title="{% trans %}Export this policy as JSON{% endtrans %}">{% trans %}Export{% endtrans %}</a>
+            <a href="{{ request.route_path('manage.organization.index_policies.edit', organization_name=organization.normalized_name, policy_id=policy.public_id) }}"
+               class="button {% if can_manage_policies %}button--primary{% endif %}"
+               title="{% if can_manage_policies %}{% trans %}Manage this policy{% endtrans %}{% else %}{% trans %}View this policy{% endtrans %}{% endif %}">
+              {% if can_manage_policies %}
+                {% trans %}Manage{% endtrans %}
+              {% else %}
+                {% trans %}View{% endtrans %}
+              {% endif %}
+            </a>
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <div class="callout-block no-top-margin">
+        <p>{% trans %}There are no index policies in your organization yet.{% endtrans %}</p>
+      </div>
+    {% endfor %}
+  </div>
+  {% if can_manage_policies %}
+    <hr>
+    {{ form_error_anchor(create_form) }}
+    <section id="create-index-policy">
+      <h2 class="sub-title">{% trans %}Create a policy{% endtrans %}</h2>
+      <form method="post">
+        <input name="csrf_token"
+               type="hidden"
+               value="{{ request.session.get_csrf_token() }}">
+        {{ form_errors(create_form) }}
+        {{ index_policy_fields(create_form) }}
+        <button type="submit" class="button button--primary">{% trans %}Create policy{% endtrans %}</button>
+      </form>
+    </section>
+    <hr>
+    {{ form_error_anchor(import_form) }}
+    <section id="import-index-policy">
+      <h2 class="sub-title">{% trans %}Import a policy{% endtrans %}</h2>
+      <p>{% trans %}Paste a policy document exported from another organization to copy it here.{% endtrans %}</p>
+      <form method="post">
+        <input name="csrf_token"
+               type="hidden"
+               value="{{ request.session.get_csrf_token() }}">
+        {{ form_errors(import_form) }}
+        <div class="form-group">
+          <label class="form-group__label" for="policy_document">
+            {% trans %}Policy document (JSON){% endtrans %}
+            <span class="form-group__required">{% trans %}(required){% endtrans %}</span>
+          </label>
+          {{ import_form.policy_document(class_="form-group__field", rows="8") }}
+          {{ field_errors(import_form.policy_document) }}
+        </div>
+        <button type="submit" class="button button--primary">{% trans %}Import policy{% endtrans %}</button>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

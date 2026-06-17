@@ -855,6 +855,9 @@ def configure(settings=None):
     # Register our subscription support.
     config.include(".subscriptions")
 
+    # Register our filtered index policy support.
+    config.include(".policies")
+
     # Allow the packaging app to register any services it has.
     config.include(".packaging")
 

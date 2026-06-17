@@ -16,6 +16,9 @@ from warehouse.packaging.models import (
     Release,
     ReleaseURL,
 )
+from warehouse.policies.filters import filter_files, policy_cutoff, project_visible
+from warehouse.policies.utils import emit_policy_request, policy_gone_response
+from warehouse.utils import now
 from warehouse.utils.cors import _CORS_HEADERS
 
 _RELEASE_CACHE_DECORATOR = [
@@ -39,7 +42,7 @@ _PROJECT_CACHE_DECORATOR = [
 ]
 
 
-def _json_data(request, project, release, *, all_releases):
+def _json_data(request, project, release, *, all_releases, policy=None, cutoff=None):
     # Get all of the releases and files for this project.
     release_files = (
         request.db.query(Release, File)
@@ -84,6 +87,18 @@ def _json_data(request, project, release, *, all_releases):
         files = releases_and_files.setdefault(r, [])
         if file_ is not None:
             files.append(file_)
+
+    # Apply a Filtered Index View policy, if one is in effect, at the file
+    # level. A release whose files were *all* removed by the policy is dropped
+    # entirely so we never advertise — or leak metadata for — a denied version.
+    if policy is not None:
+        filtered: dict[Release, list[File]] = {}
+        for r, fs in releases_and_files.items():
+            kept = filter_files(policy, fs, project.normalized_name, cutoff=cutoff)
+            if fs and not kept:
+                continue
+            filtered[r] = kept
+        releases_and_files = filtered
 
     # Serialize our database objects to match the way that PyPI legacy
     # presented this data.
@@ -203,6 +218,23 @@ def _json_data(request, project, release, *, all_releases):
     return data
 
 
+def _load_full_release(request, release_id):
+    return (
+        request.db.query(Release)
+        .join(Project)
+        .outerjoin(ReleaseURL)
+        .options(
+            contains_eager(Release.project),
+            contains_eager(Release._project_urls),
+            joinedload(Release._requires_dist),
+            contains_eager(Release.project).selectinload(Project.roles),
+            contains_eager(Release.project).joinedload(Project.organization),
+        )
+        .filter(Release.id == release_id)
+        .one()
+    )
+
+
 def latest_release_factory(request):
     normalized_name = canonicalize_name(request.matchdict["name"])
 
@@ -234,20 +266,44 @@ def latest_release_factory(request):
     except NoResultFound:
         return HTTPNotFound(headers=_CORS_HEADERS)
 
-    return (
-        request.db.query(Release)
-        .join(Project)
-        .outerjoin(ReleaseURL)
-        .options(
-            contains_eager(Release.project),
-            contains_eager(Release._project_urls),
-            joinedload(Release._requires_dist),
-            contains_eager(Release.project).selectinload(Project.roles),
-            contains_eager(Release.project).joinedload(Project.organization),
+    return _load_full_release(request, latest.id)
+
+
+def _policy_surviving_releases(request, project, policy, cutoff):
+    """Releases (latest-first) that keep at least one installable file.
+
+    Used so the policy JSON views never expose metadata or advertise a "latest"
+    version whose files are all filtered out by the policy.
+    """
+    rows = (
+        request.db.query(Release, File)
+        .options(Load(Release).load_only(Release.version, Release.requires_python))
+        .outerjoin(File)
+        .filter(Release.project == project)
+        .filter(
+            Release.lifecycle_status.is_distinct_from(LifecycleStatus.QuarantineEnter)
         )
-        .filter(Release.id == latest.id)
-        .one()
+        .order_by(
+            Release.yanked.asc(),
+            Release.is_prerelease.nullslast(),
+            Release._pypi_ordering.desc(),
+        )
+        .all()
     )
+    grouped: dict[Release, list[File]] = {}
+    for release, file_ in rows:
+        files = grouped.setdefault(release, [])
+        if file_ is not None:
+            files.append(file_)
+    # A release is denied only when it had files and the policy removed them
+    # all; a release that never had files is served as-is (like the canonical
+    # view), since the policy isn't hiding anything.
+    return [
+        release
+        for release, files in grouped.items()
+        if not files
+        or filter_files(policy, files, project.normalized_name, cutoff=cutoff)
+    ]
 
 
 @view_config(
@@ -366,3 +422,99 @@ def json_release(release, request):
 )
 def json_release_slash(release, request):
     return json_release(release, request)
+
+
+def _json_policy_response(release, request, *, view_name, all_releases):
+    """Shared policy-aware JSON serialization for the policy path."""
+    # Fail closed: an unresolved policy must never serve unfiltered content.
+    resolution = request.filter_policy
+    if resolution.policy is None:
+        return policy_gone_response(request, resolution)
+    policy = resolution.policy
+
+    project = release.project
+
+    if project.normalized_name != request.matchdict["name"]:
+        return HTTPMovedPermanently(
+            request.current_route_path(name=project.normalized_name),
+            headers=_CORS_HEADERS,
+        )
+
+    # If the policy hides this project entirely, it does not exist for this view.
+    if not project_visible(policy, project.normalized_name):
+        return HTTPNotFound(headers=_CORS_HEADERS)
+
+    # Select the release(s) to serve from those that survive the policy, so we
+    # never leak metadata for — or advertise as "latest" — a denied release.
+    cutoff = policy_cutoff(policy, now())
+    surviving = _policy_surviving_releases(request, project, policy, cutoff)
+    if not surviving:
+        return HTTPNotFound(headers=_CORS_HEADERS)
+    if all_releases:
+        if release.id != surviving[0].id:
+            release = _load_full_release(request, surviving[0].id)
+    elif release.id not in {r.id for r in surviving}:
+        return HTTPNotFound(headers=_CORS_HEADERS)
+
+    emit_policy_request(
+        request, view_name, policy, normalized_name=project.normalized_name
+    )
+
+    # Apply CORS headers.
+    request.response.headers.update(_CORS_HEADERS)
+
+    # Get the latest serial number for this project.
+    request.response.headers["X-PyPI-Last-Serial"] = str(project.last_serial)
+
+    return _json_data(
+        request,
+        project,
+        release,
+        all_releases=all_releases,
+        policy=policy,
+        cutoff=cutoff,
+    )
+
+
+@view_config(
+    route_name="legacy.api.json.policy.project",
+    context=Release,
+    renderer="json",
+    decorator=_PROJECT_CACHE_DECORATOR,
+)
+def json_policy_project(release, request):
+    return _json_policy_response(
+        release, request, view_name="json_project", all_releases=True
+    )
+
+
+@view_config(
+    route_name="legacy.api.json.policy.project_slash",
+    context=Release,
+    renderer="json",
+    decorator=_PROJECT_CACHE_DECORATOR,
+)
+def json_policy_project_slash(release, request):
+    return json_policy_project(release, request)
+
+
+@view_config(
+    route_name="legacy.api.json.policy.release",
+    context=Release,
+    renderer="json",
+    decorator=_RELEASE_CACHE_DECORATOR,
+)
+def json_policy_release(release, request):
+    return _json_policy_response(
+        release, request, view_name="json_release", all_releases=False
+    )
+
+
+@view_config(
+    route_name="legacy.api.json.policy.release_slash",
+    context=Release,
+    renderer="json",
+    decorator=_RELEASE_CACHE_DECORATOR,
+)
+def json_policy_release_slash(release, request):
+    return json_policy_release(release, request)

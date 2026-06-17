@@ -12,11 +12,12 @@ from sqlalchemy.orm import joinedload
 
 from warehouse.packaging.interfaces import ISimpleStorage
 from warehouse.packaging.models import File, LifecycleStatus, Project, Release
+from warehouse.policies.filters import filter_files, filter_index_projects
 
 API_VERSION = "1.4"
 
 
-def _simple_index(request, serial):
+def _simple_index(request, serial, *, policy=None):
     # Fetch the name and last serial name for all of our projects
     query = select(
         func.array(
@@ -42,13 +43,17 @@ def _simple_index(request, serial):
     )
     projects = request.db.execute(query).scalar() or []
 
+    # Apply a Filtered Index View policy, if one is in effect for this request.
+    if policy is not None:
+        projects = filter_index_projects(projects, policy)
+
     return {
         "meta": {"api-version": API_VERSION, "_last-serial": serial},
         "projects": projects,
     }
 
 
-def _simple_detail(project, request):
+def _simple_detail(project, request, *, policy=None, cutoff=None):
     # Get all of the files for this project.
     files = sorted(
         request.db.query(File)
@@ -68,6 +73,13 @@ def _simple_detail(project, request):
         .all(),
         key=lambda f: (packaging_legacy.version.parse(f.release.version), f.filename),
     )
+
+    # Apply a Filtered Index View policy, if one is in effect for this request.
+    # Policy responses are served on the canonical domain (under a /policy/<id>/
+    # path), so generated links already point at the right hosts.
+    if policy is not None:
+        files = filter_files(policy, files, project.normalized_name, cutoff=cutoff)
+
     versions = sorted(
         {f.release.version for f in files}, key=packaging_legacy.version.parse
     )

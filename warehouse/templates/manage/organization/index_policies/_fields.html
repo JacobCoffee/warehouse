@@ -1,0 +1,68 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% macro _errs(field) %}
+  {% if field.errors %}
+    <ul id="{{ field.name }}-errors" class="form-errors" role="alert">
+      {% for error in field.errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+{% endmacro %}
+{% macro index_policy_fields(form, readonly=False) %}
+  <div class="form-group">
+    <label class="form-group__label" for="name">
+      {% trans %}Name{% endtrans %}
+      <span class="form-group__required">{% trans %}(required){% endtrans %}</span>
+    </label>
+    {{ form.name(class_="form-group__field", autocomplete="off", disabled=readonly) }}
+    {{ _errs(form.name) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="description">{% trans %}Description{% endtrans %}</label>
+    {{ form.description(class_="form-group__field", autocomplete="off", disabled=readonly) }}
+    {{ _errs(form.description) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="mode">{% trans %}Filter mode{% endtrans %}</label>
+    {{ form.mode(class_="form-group__field", disabled=readonly) }}
+    <p class="form-group__help-text">
+      {% trans %}A denylist hides matching projects/versions; an allowlist shows only matching projects/versions.{% endtrans %}
+    </p>
+    {{ _errs(form.mode) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="requirements">{% trans %}Projects{% endtrans %}</label>
+    {{ form.requirements(class_="form-group__field", rows="5", disabled=readonly) }}
+    <p class="form-group__help-text">
+      {% trans %}One requirement per line, like a requirements file: a project name with an optional version specifier (e.g. <code>litestar&gt;=2.0,&lt;3</code> or <code>requests</code>).{% endtrans %}
+    </p>
+    {{ _errs(form.requirements) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="name_patterns">{% trans %}Name patterns (advanced){% endtrans %}</label>
+    {{ form.name_patterns(class_="form-group__field", rows="2", disabled=readonly) }}
+    <p class="form-group__help-text">
+      {% trans %}Optional. One name pattern per line for matching many projects at once (e.g. <code>internal-*</code>). Applies to all versions.{% endtrans %}
+    </p>
+    {{ _errs(form.name_patterns) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="name_pattern_kind">{% trans %}Pattern type{% endtrans %}</label>
+    {{ form.name_pattern_kind(class_="form-group__field", disabled=readonly) }}
+    {{ _errs(form.name_pattern_kind) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="cooldown_days">{% trans %}Dependency cooldown (days){% endtrans %}</label>
+    {{ form.cooldown_days(class_="form-group__field", type="number", min="0", max="3650", disabled=readonly) }}
+    <p class="form-group__help-text">
+      {% trans %}Hide releases and files uploaded within this many days. Leave blank to disable.{% endtrans %}
+    </p>
+    {{ _errs(form.cooldown_days) }}
+  </div>
+  <div class="form-group">
+    <label class="form-group__label" for="python_version">{% trans %}Python version support{% endtrans %}</label>
+    {{ form.python_version(class_="form-group__field", autocomplete="off", disabled=readonly) }}
+    <p class="form-group__help-text">
+      {% trans %}Only show releases supporting this Python version (e.g. 3.11). Leave blank to disable.{% endtrans %}
+    </p>
+    {{ _errs(form.python_version) }}
+  </div>
+{% endmacro %}

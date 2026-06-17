@@ -1389,7 +1389,7 @@ def delete_organization_role(organization, request):
     context=Organization,
     renderer="warehouse:templates/manage/organization/history.html",
     uses_session=True,
-    permission=Permissions.OrganizationsManage,
+    permission=Permissions.OrganizationsRead,
     has_translations=True,
 )
 def manage_organization_history(organization, request):
@@ -1736,7 +1736,7 @@ class ManageOrganizationPublishingViews:
             },
         }
 
-    @view_config(request_method="GET")
+    @view_config(request_method="GET", permission=Permissions.OrganizationsRead)
     def manage_organization_publishing(self):
         if self.request.flags.disallow_oidc():
             self.request.session.flash(
