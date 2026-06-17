@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import uuid
+
 from datetime import date, timedelta
 
 import pretend
@@ -17,6 +19,7 @@ from tests.common.db.organizations import (
     OrganizationRoleFactory,
     OrganizationStripeCustomerFactory,
 )
+from tests.common.db.policies import FilteredIndexPolicyFactory
 from tests.common.db.subscriptions import StripeCustomerFactory
 from warehouse.admin.views import organizations as views
 from warehouse.events.tags import EventTag
@@ -28,6 +31,7 @@ from warehouse.organizations.models import (
     OrganizationRoleType,
     OrganizationType,
 )
+from warehouse.policies.services import DatabaseFilteredIndexPolicyService
 from warehouse.subscriptions.interfaces import IBillingService
 
 
@@ -82,6 +86,33 @@ class TestOrganizationForm:
         assert "100 characters or less" in str(form.display_name.errors)
         assert "400 characters or less" in str(form.link_url.errors)
         assert "400 characters or less" in str(form.description.errors)
+
+    def test_index_policies_enabled(self):
+        form_data = MultiDict(
+            {
+                "display_name": "My Organization",
+                "link_url": "https://example.com",
+                "description": "A test organization",
+                "orgtype": "Company",
+                "index_policies_enabled": "y",
+            }
+        )
+        form = views.OrganizationForm(formdata=form_data)
+        assert form.validate(), str(form.errors)
+        assert form.index_policies_enabled.data is True
+
+    def test_index_policies_enabled_default_false(self):
+        form_data = MultiDict(
+            {
+                "display_name": "My Organization",
+                "link_url": "https://example.com",
+                "description": "A test organization",
+                "orgtype": "Company",
+            }
+        )
+        form = views.OrganizationForm(formdata=form_data)
+        assert form.validate(), str(form.errors)
+        assert form.index_policies_enabled.data is False
 
 
 class TestOrganizationList:
@@ -2056,3 +2087,84 @@ class TestDeleteOIDCIssuer:
 
         with pytest.raises(HTTPNotFound):
             views.delete_oidc_issuer(db_request)
+
+
+class TestQuarantineIndexPolicy:
+    def _setup(self, db_request, mocker):
+        service = DatabaseFilteredIndexPolicyService(db_request.db)
+        db_request.find_service = lambda iface, context=None: service
+        db_request.session = mocker.Mock()
+        db_request.route_path = lambda *a, **kw: "/admin/org"
+        db_request.user = UserFactory.create()
+        db_request.method = "POST"
+        return service
+
+    def test_quarantine(self, db_request, mocker):
+        self._setup(db_request, mocker)
+        organization = OrganizationFactory.create()
+        policy = FilteredIndexPolicyFactory.create(organization=organization)
+        db_request.matchdict = {
+            "organization_id": str(organization.id),
+            "policy_id": policy.public_id,
+        }
+        db_request.POST = MultiDict({"quarantine": "true", "reason": "abuse"})
+
+        result = views.quarantine_index_policy(db_request)
+        assert isinstance(result, HTTPSeeOther)
+        db_request.db.refresh(policy)
+        assert policy.admin_disabled is True
+        assert policy.admin_disabled_reason == "abuse"
+
+    def test_release(self, db_request, mocker):
+        self._setup(db_request, mocker)
+        organization = OrganizationFactory.create()
+        policy = FilteredIndexPolicyFactory.create(
+            organization=organization,
+            admin_disabled=True,
+            admin_disabled_reason="abuse",
+        )
+        db_request.matchdict = {
+            "organization_id": str(organization.id),
+            "policy_id": policy.public_id,
+        }
+        db_request.POST = MultiDict({"quarantine": "false"})
+
+        result = views.quarantine_index_policy(db_request)
+        assert isinstance(result, HTTPSeeOther)
+        db_request.db.refresh(policy)
+        assert policy.admin_disabled is False
+        assert policy.admin_disabled_reason is None
+
+    def test_org_missing(self, db_request, mocker):
+        self._setup(db_request, mocker)
+        db_request.matchdict = {
+            "organization_id": str(uuid.uuid4()),
+            "policy_id": "whatever",
+        }
+        db_request.POST = MultiDict({"quarantine": "true"})
+        with pytest.raises(HTTPNotFound):
+            views.quarantine_index_policy(db_request)
+
+    def test_policy_missing(self, db_request, mocker):
+        self._setup(db_request, mocker)
+        organization = OrganizationFactory.create()
+        db_request.matchdict = {
+            "organization_id": str(organization.id),
+            "policy_id": "nope",
+        }
+        db_request.POST = MultiDict({"quarantine": "true"})
+        with pytest.raises(HTTPNotFound):
+            views.quarantine_index_policy(db_request)
+
+    def test_policy_wrong_org(self, db_request, mocker):
+        self._setup(db_request, mocker)
+        organization = OrganizationFactory.create()
+        other = OrganizationFactory.create()
+        policy = FilteredIndexPolicyFactory.create(organization=other)
+        db_request.matchdict = {
+            "organization_id": str(organization.id),
+            "policy_id": policy.public_id,
+        }
+        db_request.POST = MultiDict({"quarantine": "true"})
+        with pytest.raises(HTTPNotFound):
+            views.quarantine_index_policy(db_request)

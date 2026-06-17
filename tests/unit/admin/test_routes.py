@@ -60,6 +60,12 @@ def test_includeme():
             domain=warehouse,
         ),
         pretend.call(
+            "admin.organization.index_policy.quarantine",
+            "/admin/organizations/{organization_id}/index-policies/"
+            "{policy_id}/quarantine/",
+            domain=warehouse,
+        ),
+        pretend.call(
             "admin.organization.set_upload_limit",
             "/admin/organizations/{organization_id}/set_upload_limit/",
             domain=warehouse,

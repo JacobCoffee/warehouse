@@ -3,11 +3,14 @@
 import hashlib
 import tempfile
 
+from types import SimpleNamespace
+
 import pretend
 
 from warehouse.packaging.interfaces import ISimpleStorage
 from warehouse.packaging.utils import (
     _simple_detail,
+    _simple_index,
     _valid_simple_detail_context,
     render_simple_detail,
 )
@@ -143,3 +146,41 @@ def test_render_simple_detail_with_store(db_request, monkeypatch, jinja):
         f"{project.normalized_name}/deadbeefdeadbeefdeadbeefdeadbeef"
         f".{project.normalized_name}.html"
     )
+
+
+def test_simple_index_with_policy(db_request):
+    ProjectFactory.create(name="requests")
+    ProjectFactory.create(name="flask")
+
+    # Denylist policy hiding "requests" by bare name.
+    policy = SimpleNamespace(
+        mode="denylist",
+        rules=[{"type": "requirement", "match": ["requests"]}],
+    )
+    result = _simple_index(db_request, 0, policy=policy)
+    names = {p["name"] for p in result["projects"]}
+    assert names == {"flask"}
+
+
+def test_simple_index_policy_none_default(db_request):
+    ProjectFactory.create(name="requests")
+    result = _simple_index(db_request, 0)
+    names = {p["name"] for p in result["projects"]}
+    assert names == {"requests"}
+
+
+def test_simple_detail_with_policy(db_request):
+    project = ProjectFactory.create(name="requests")
+    r1 = ReleaseFactory.create(project=project, version="1.0")
+    r2 = ReleaseFactory.create(project=project, version="2.0")
+    FileFactory.create(release=r1, filename="requests-1.0.tar.gz", packagetype="sdist")
+    FileFactory.create(release=r2, filename="requests-2.0.tar.gz", packagetype="sdist")
+
+    # Denylist requests<2.0 -> keep only 2.0.
+    policy = SimpleNamespace(
+        mode="denylist",
+        rules=[{"type": "requirement", "match": ["requests<2.0"]}],
+    )
+    db_request.route_url = lambda *a, **kw: "/url/"
+    context = _simple_detail(project, db_request, policy=policy)
+    assert context["versions"] == ["2.0"]

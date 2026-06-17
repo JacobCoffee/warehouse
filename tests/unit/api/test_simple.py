@@ -7,8 +7,10 @@ from pyramid.httpexceptions import HTTPMovedPermanently
 from pyramid.testing import DummyRequest
 
 from tests.common.db.oidc import GitHubPublisherFactory
+from tests.common.db.policies import FilteredIndexPolicyFactory
 from warehouse.api import simple
 from warehouse.packaging.utils import API_VERSION, _valid_simple_detail_context
+from warehouse.policies.utils import PolicyResolution, policy_request_tags
 
 from ...common.db.accounts import UserFactory
 from ...common.db.packaging import (
@@ -710,3 +712,101 @@ def _update_context(context, content_type, renderer_override):
     ]:
         return _valid_simple_detail_context(context)
     return context
+
+
+def _resolution(policy):
+    return PolicyResolution(policy, None, None, None)
+
+
+class TestSimplePolicyIndex:
+    def test_gone(self, db_request, metrics):
+        db_request.metrics = metrics
+        db_request.filter_policy = PolicyResolution(None, 410, "quarantined", "why")
+        response = simple.simple_policy_index(db_request)
+        assert response.status_code == 410
+        assert response.headers["X-PyPI-Filtered-Index-Status"] == "quarantined"
+
+    def test_servable(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create()
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.accept = "text/html"
+        ProjectFactory.create(name="foo")
+
+        result = simple.simple_policy_index(db_request)
+        assert "projects" in result
+        _assert_has_cors_headers(db_request.response.headers)
+        metrics.increment.assert_any_call(
+            "warehouse.filtered_index.request",
+            tags=policy_request_tags("simple_index", policy),
+        )
+
+    def test_json_content_type(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create()
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.accept = simple.MIME_PYPI_SIMPLE_V1_JSON
+
+        simple.simple_policy_index(db_request)
+        assert db_request.override_renderer == "json"
+        assert db_request.response.override_ttl == 30 * 60
+
+
+class TestSimplePolicyDetail:
+    def test_gone(self, db_request, metrics):
+        project = ProjectFactory.build(name="foo")
+        db_request.metrics = metrics
+        db_request.filter_policy = PolicyResolution(None, 404, "not-found", None)
+        response = simple.simple_policy_detail(project, db_request)
+        assert response.status_code == 404
+
+    def test_redirect(self, db_request, metrics, mocker):
+        policy = FilteredIndexPolicyFactory.create()
+        project = ProjectFactory.build(name="foo")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict["name"] = "Foo"
+        mocker.patch.object(
+            db_request, "current_route_path", return_value="/policy/foo/"
+        )
+        response = simple.simple_policy_detail(project, db_request)
+        assert isinstance(response, HTTPMovedPermanently)
+
+    def test_project_not_visible(self, db_request, metrics):
+        # Allowlist with no matching rules hides everything.
+        policy = FilteredIndexPolicyFactory.create(
+            mode="allowlist", rules=[{"type": "requirement", "match": ["other"]}]
+        )
+        project = ProjectFactory.create(name="foo")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict["name"] = project.normalized_name
+        response = simple.simple_policy_detail(project, db_request)
+        assert response.status_code == 404
+
+    def test_servable(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(mode="denylist", rules=[])
+        project = ProjectFactory.create(name="foo")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict["name"] = project.normalized_name
+        db_request.accept = "text/html"
+
+        result = simple.simple_policy_detail(project, db_request)
+        assert result["name"] == project.normalized_name
+        _assert_has_cors_headers(db_request.response.headers)
+        metrics.increment.assert_any_call(
+            "warehouse.filtered_index.request",
+            tags=policy_request_tags("simple_detail", policy),
+        )
+
+    def test_servable_json(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(mode="denylist", rules=[])
+        project = ProjectFactory.create(name="foo")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict["name"] = project.normalized_name
+        db_request.accept = simple.MIME_PYPI_SIMPLE_V1_JSON
+
+        simple.simple_policy_detail(project, db_request)
+        assert db_request.override_renderer == "json"

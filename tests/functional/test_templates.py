@@ -70,6 +70,12 @@ def test_templates_for_empty_titles(template: Path):
         # Skips specific directories, which are not expected to have titles.
         return
 
+    if template.name.startswith("_"):
+        # Underscore-prefixed templates are macro/partial libraries that are
+        # imported into other templates and are not rendered standalone, so
+        # they are not expected to define a title block.
+        return
+
     template_obj = env.get_template(str(template))
     assert "title" in template_obj.blocks or "title_base" in template_obj.blocks
 

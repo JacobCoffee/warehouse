@@ -353,6 +353,28 @@ def test_routes(warehouse):
             domain=warehouse,
         ),
         pretend.call(
+            "manage.organization.index_policies",
+            "/manage/organization/{organization_name}/index-policies/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.index_policies.edit",
+            "/manage/organization/{organization_name}/index-policies/{policy_id}/edit/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.index_policies.export",
+            "/manage/organization/{organization_name}/index-policies/"
+            "{policy_id}/export/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
             "manage.organization.roles",
             "/manage/organization/{organization_name}/people/",
             factory="warehouse.organizations.models:OrganizationFactory",
@@ -612,6 +634,18 @@ def test_routes(warehouse):
             traverse="/{name}/",
             domain=warehouse,
         ),
+        pretend.call(
+            "api.simple.policy.index",
+            "/policy/{policy_id}/simple/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "api.simple.policy.detail",
+            "/policy/{policy_id}/simple/{name}/",
+            factory="warehouse.packaging.models:ProjectFactory",
+            traverse="/{name}/",
+            domain=warehouse,
+        ),
         # API URLs
         pretend.call(
             "api.echo",
@@ -678,6 +712,30 @@ def test_routes(warehouse):
         pretend.call(
             "legacy.api.json.release_slash",
             "/pypi/{name}/{version}/json/",
+            factory="warehouse.legacy.api.json.release_factory",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "legacy.api.json.policy.project",
+            "/policy/{policy_id}/pypi/{name}/json",
+            factory="warehouse.legacy.api.json.latest_release_factory",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "legacy.api.json.policy.project_slash",
+            "/policy/{policy_id}/pypi/{name}/json/",
+            factory="warehouse.legacy.api.json.latest_release_factory",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "legacy.api.json.policy.release",
+            "/policy/{policy_id}/pypi/{name}/{version}/json",
+            factory="warehouse.legacy.api.json.release_factory",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "legacy.api.json.policy.release_slash",
+            "/policy/{policy_id}/pypi/{name}/{version}/json/",
             factory="warehouse.legacy.api.json.release_factory",
             domain=warehouse,
         ),

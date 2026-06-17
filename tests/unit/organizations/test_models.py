@@ -145,9 +145,19 @@ class TestOrganization:
                     Permissions.AdminOrganizationsRead,
                     Permissions.AdminOrganizationsWrite,
                     Permissions.AdminOrganizationsNameWrite,
+                    Permissions.OrganizationsRead,
+                    Permissions.OrganizationTeamsRead,
                 ),
             ),
             (Allow, "group:moderators", Permissions.AdminOrganizationsRead),
+            (
+                Allow,
+                "group:support",
+                (
+                    Permissions.OrganizationsRead,
+                    Permissions.OrganizationTeamsRead,
+                ),
+            ),
             *sorted(
                 [
                     (
@@ -162,6 +172,7 @@ class TestOrganization:
                             Permissions.OrganizationsBillingManage,
                             Permissions.OrganizationProjectsAdd,
                             Permissions.OrganizationProjectsRemove,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                     (
@@ -176,6 +187,7 @@ class TestOrganization:
                             Permissions.OrganizationsBillingManage,
                             Permissions.OrganizationProjectsAdd,
                             Permissions.OrganizationProjectsRemove,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                 ],
@@ -215,6 +227,7 @@ class TestOrganization:
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationTeamsManage,
                             Permissions.OrganizationProjectsAdd,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                     (
@@ -226,6 +239,7 @@ class TestOrganization:
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationTeamsManage,
                             Permissions.OrganizationProjectsAdd,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                 ],
@@ -369,9 +383,19 @@ class TestTeam:
                     Permissions.AdminOrganizationsRead,
                     Permissions.AdminOrganizationsWrite,
                     Permissions.AdminOrganizationsNameWrite,
+                    Permissions.OrganizationsRead,
+                    Permissions.OrganizationTeamsRead,
                 ),
             ),
             (Allow, "group:moderators", Permissions.AdminOrganizationsRead),
+            (
+                Allow,
+                "group:support",
+                (
+                    Permissions.OrganizationsRead,
+                    Permissions.OrganizationTeamsRead,
+                ),
+            ),
             *sorted(
                 [
                     (
@@ -386,6 +410,7 @@ class TestTeam:
                             Permissions.OrganizationsBillingManage,
                             Permissions.OrganizationProjectsAdd,
                             Permissions.OrganizationProjectsRemove,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                     (
@@ -400,6 +425,7 @@ class TestTeam:
                             Permissions.OrganizationsBillingManage,
                             Permissions.OrganizationProjectsAdd,
                             Permissions.OrganizationProjectsRemove,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                 ],
@@ -439,6 +465,7 @@ class TestTeam:
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationTeamsManage,
                             Permissions.OrganizationProjectsAdd,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                     (
@@ -450,6 +477,7 @@ class TestTeam:
                             Permissions.OrganizationTeamsRead,
                             Permissions.OrganizationTeamsManage,
                             Permissions.OrganizationProjectsAdd,
+                            Permissions.OrganizationsIndexPoliciesManage,
                         ],
                     ),
                 ],

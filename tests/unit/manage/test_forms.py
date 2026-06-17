@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+
+from types import SimpleNamespace
+
 import pretend
 import pytest
 import wtforms
@@ -1239,3 +1243,202 @@ class TestDeleteAccountAssociationForm:
         assert user_service.get_account_association.calls == [
             pretend.call(str(association.id))
         ]
+
+
+class _StubPolicy:
+    def __init__(self, id, normalized_name):
+        self.id = id
+        self.normalized_name = normalized_name
+
+
+def _policy_service(*policies):
+    return SimpleNamespace(get_policies_for_organization=lambda org_id: list(policies))
+
+
+def _base_policy_data(**overrides):
+    data = {
+        "name": "My Policy",
+        "description": "",
+        "mode": "denylist",
+        "requirements": "",
+        "name_patterns": "",
+        "name_pattern_kind": "glob",
+        "python_version": "",
+    }
+    data.update(overrides)
+    return MultiDict(data)
+
+
+class TestFilteredIndexPolicyForm:
+    def test_validate_success_all_rules(self):
+        form = forms.FilteredIndexPolicyForm(
+            _base_policy_data(
+                requirements="requests>=2\nflask",
+                name_patterns="internal-*",
+                cooldown_days="7",
+                python_version="3.11",
+            ),
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert form.validate()
+        rules = form.validated_document["rules"]
+        types = {r["type"] for r in rules}
+        assert types == {"requirement", "project_name", "cooldown", "python_version"}
+
+    def test_validate_super_false(self):
+        # Missing required name -> base validation fails first.
+        form = forms.FilteredIndexPolicyForm(
+            _base_policy_data(name=""),
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert not form.validate()
+        assert form.validated_document is None
+
+    def test_validate_policy_validation_error(self):
+        # An invalid requirement passes wtforms but fails schema validation.
+        form = forms.FilteredIndexPolicyForm(
+            _base_policy_data(requirements="not a valid !! requirement"),
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert not form.validate()
+        assert form.requirements.errors
+
+    def test_validate_name_collision(self):
+        existing = _StubPolicy(id="other", normalized_name="my policy")
+        form = forms.FilteredIndexPolicyForm(
+            _base_policy_data(name="My Policy"),
+            policy_service=_policy_service(existing),
+            organization_id="org-1",
+        )
+        assert not form.validate()
+        assert form.name.errors
+
+    def test_validate_name_excludes_self(self):
+        same = _StubPolicy(id="self-id", normalized_name="my policy")
+        # A different policy with a non-matching name exercises the loop's
+        # "keep looking" branch.
+        other = _StubPolicy(id="other-id", normalized_name="something else")
+        form = forms.FilteredIndexPolicyForm(
+            _base_policy_data(name="My Policy"),
+            policy_service=_policy_service(other, same),
+            organization_id="org-1",
+            policy_id="self-id",
+        )
+        assert form.validate()
+
+    def test_from_policy_all_rule_types(self):
+        policy = SimpleNamespace(
+            name="Existing",
+            description="desc",
+            mode="allowlist",
+            rules=[
+                {"type": "requirement", "match": ["requests"]},
+                {
+                    "type": "project_name",
+                    "match": ["internal-"],
+                    "pattern_kind": "prefix",
+                },
+                {"type": "cooldown", "days": 4},
+                # An unrecognized rule type is ignored by from_policy.
+                {"type": "unknown", "value": "x"},
+                {"type": "python_version", "target": "3.12"},
+            ],
+        )
+        form = forms.FilteredIndexPolicyForm.from_policy(
+            policy,
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert form.name.data == "Existing"
+        assert form.requirements.data == "requests"
+        assert form.name_patterns.data == "internal-"
+        assert form.name_pattern_kind.data == "prefix"
+        assert form.cooldown_days.data == 4
+        assert form.python_version.data == "3.12"
+
+    def test_from_policy_empty(self):
+        policy = SimpleNamespace(
+            name="Empty", description=None, mode="denylist", rules=[]
+        )
+        form = forms.FilteredIndexPolicyForm.from_policy(
+            policy,
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert form.requirements.data == ""
+        assert form.name_patterns.data == ""
+        assert form.description.data == ""
+
+
+class TestImportFilteredIndexPolicyForm:
+    def _document(self, **overrides):
+        document = {
+            "schema_version": 1,
+            "name": "Imported",
+            "description": None,
+            "mode": "denylist",
+            "rules": [],
+        }
+        document.update(overrides)
+        return json.dumps(document)
+
+    def test_valid(self):
+        # An existing policy with a different name exercises the loop's
+        # "keep looking" branch without raising.
+        other = _StubPolicy(id="x", normalized_name="something else")
+        form = forms.ImportFilteredIndexPolicyForm(
+            MultiDict({"policy_document": self._document()}),
+            policy_service=_policy_service(other),
+            organization_id="org-1",
+        )
+        assert form.validate()
+        assert form.validated_document["name"] == "Imported"
+        assert form.raw_document["name"] == "Imported"
+
+    def test_invalid_json(self):
+        form = forms.ImportFilteredIndexPolicyForm(
+            MultiDict({"policy_document": "{not json"}),
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert not form.validate()
+        assert form.policy_document.errors
+
+    def test_schema_invalid(self):
+        form = forms.ImportFilteredIndexPolicyForm(
+            MultiDict({"policy_document": self._document(schema_version=99)}),
+            policy_service=_policy_service(),
+            organization_id="org-1",
+        )
+        assert not form.validate()
+        assert form.policy_document.errors
+
+    def test_duplicate_name(self):
+        existing = _StubPolicy(id="x", normalized_name="imported")
+        form = forms.ImportFilteredIndexPolicyForm(
+            MultiDict({"policy_document": self._document()}),
+            policy_service=_policy_service(existing),
+            organization_id="org-1",
+        )
+        assert not form.validate()
+        assert form.policy_document.errors
+
+
+class TestDeleteFilteredIndexPolicyForm:
+    def test_match(self):
+        form = forms.DeleteFilteredIndexPolicyForm(
+            MultiDict({"confirm_policy_name": "My Policy"}),
+            policy_name="My Policy",
+        )
+        assert form.validate()
+
+    def test_mismatch(self):
+        form = forms.DeleteFilteredIndexPolicyForm(
+            MultiDict({"confirm_policy_name": "Wrong"}),
+            policy_name="My Policy",
+        )
+        assert not form.validate()
+        assert form.confirm_policy_name.errors

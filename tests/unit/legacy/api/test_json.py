@@ -5,8 +5,10 @@ import pytest
 
 from pyramid.httpexceptions import HTTPMovedPermanently, HTTPNotFound
 
+from tests.common.db.policies import FilteredIndexPolicyFactory
 from warehouse.legacy.api import json
 from warehouse.packaging.models import LifecycleStatus, ReleaseURL
+from warehouse.policies.utils import PolicyResolution, policy_request_tags
 
 from ....common.db.accounts import UserFactory
 from ....common.db.integrations import VulnerabilityRecordFactory
@@ -815,3 +817,143 @@ class TestJSONReleaseSlash:
         assert db_request.current_route_path.calls == [
             pretend.call(name=release.project.normalized_name)
         ]
+
+
+def _resolution(policy):
+    return PolicyResolution(policy, None, None, None)
+
+
+class TestJSONPolicy:
+    def test_gone(self, db_request, metrics):
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = PolicyResolution(None, 410, "quarantined", "why")
+        response = json.json_policy_project(release, db_request)
+        assert response.status_code == 410
+
+    def test_normalizing_redirect(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create()
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.name.swapcase()}
+        db_request.current_route_path = lambda name: "/policy/redirect/"
+        response = json.json_policy_project(release, db_request)
+        assert isinstance(response, HTTPMovedPermanently)
+
+    def test_project_not_visible(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(
+            mode="allowlist", rules=[{"type": "requirement", "match": ["other"]}]
+        )
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        response = json.json_policy_project(release, db_request)
+        assert response.status_code == 404
+
+    def test_project_servable(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(mode="denylist", rules=[])
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        db_request.route_url = lambda *a, **kw: "/url/"
+        result = json.json_policy_project(release, db_request)
+        assert "info" in result
+        metrics.increment.assert_any_call(
+            "warehouse.filtered_index.request",
+            tags=policy_request_tags("json_project", policy),
+        )
+
+    def test_project_slash(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(mode="denylist", rules=[])
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        db_request.route_url = lambda *a, **kw: "/url/"
+        result = json.json_policy_project_slash(release, db_request)
+        assert "info" in result
+
+    def test_release_servable(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(mode="denylist", rules=[])
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        db_request.route_url = lambda *a, **kw: "/url/"
+        result = json.json_policy_release(release, db_request)
+        assert "info" in result
+        metrics.increment.assert_any_call(
+            "warehouse.filtered_index.request",
+            tags=policy_request_tags("json_release", policy),
+        )
+
+    def test_release_slash(self, db_request, metrics):
+        policy = FilteredIndexPolicyFactory.create(mode="denylist", rules=[])
+        project = ProjectFactory.create()
+        release = ReleaseFactory.create(project=project, version="1.0")
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        db_request.route_url = lambda *a, **kw: "/url/"
+        result = json.json_policy_release_slash(release, db_request)
+        assert "info" in result
+
+    def test_release_denied_version_404(self, db_request, metrics):
+        # Project is visible (version-constrained denylist), but the requested
+        # version is denied — its metadata must not leak via a 200 response.
+        policy = FilteredIndexPolicyFactory.create(
+            mode="denylist", rules=[{"type": "requirement", "match": ["foo>=2.0"]}]
+        )
+        project = ProjectFactory.create(name="foo")
+        ReleaseFactory.create(project=project, version="1.0")  # survives
+        denied = ReleaseFactory.create(project=project, version="2.0")
+        FileFactory.create(release=denied)
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        response = json.json_policy_release(denied, db_request)
+        assert response.status_code == 404
+
+    def test_project_latest_denied_serves_survivor(self, db_request, metrics):
+        # The overall-latest release is denied; the view serves the latest
+        # surviving release and omits the denied one from ``releases``.
+        policy = FilteredIndexPolicyFactory.create(
+            mode="denylist", rules=[{"type": "requirement", "match": ["foo>=2.0"]}]
+        )
+        project = ProjectFactory.create(name="foo")
+        survivor = ReleaseFactory.create(project=project, version="1.0")
+        FileFactory.create(release=survivor)
+        denied = ReleaseFactory.create(project=project, version="2.0")
+        FileFactory.create(release=denied)
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        db_request.route_url = lambda *a, **kw: "/url/"
+        result = json.json_policy_project(denied, db_request)
+        assert result["info"]["version"] == "1.0"
+        assert "1.0" in result["releases"]
+        assert "2.0" not in result["releases"]
+
+    def test_all_releases_denied_404(self, db_request, metrics):
+        # A visible project whose every release is denied 404s rather than
+        # serving an empty, metadata-only index.
+        policy = FilteredIndexPolicyFactory.create(
+            mode="denylist", rules=[{"type": "requirement", "match": ["foo>=0"]}]
+        )
+        project = ProjectFactory.create(name="foo")
+        release = ReleaseFactory.create(project=project, version="1.0")
+        FileFactory.create(release=release)
+        db_request.metrics = metrics
+        db_request.filter_policy = _resolution(policy)
+        db_request.matchdict = {"name": project.normalized_name}
+        response = json.json_policy_project(release, db_request)
+        assert response.status_code == 404
