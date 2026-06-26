@@ -1,0 +1,124 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% extends "manage_organization_base.html" %}
+{% set user = request.user %}
+{% set title = gettext("Organization namespaces") %}
+{% set active_tab = "namespaces" %}
+{% block title %}
+  {% trans organization_name=organization.name %}Manage '{{ organization_name }}' namespaces{% endtrans %}
+{% endblock %}
+{% block main %}
+  <h2>{% trans %}Namespaces{% endtrans %}</h2>
+  <p>
+    {% trans %}A namespace reserves a project-name prefix for your organization. A
+    <strong>restricted</strong> namespace blocks anyone outside your organization from
+    creating new projects under the prefix; an <strong>open</strong> namespace allows it
+    but marks only your organization's projects as authorized.{% endtrans %}
+  </p>
+  <h3>{% trans %}Reserved namespaces{% endtrans %}</h3>
+  {% if namespace_coverage %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{% trans %}Namespace{% endtrans %}</th>
+          <th>{% trans %}Mode{% endtrans %}</th>
+          <th>{% trans %}Status{% endtrans %}</th>
+          <th>{% trans %}Authorized{% endtrans %}</th>
+          <th>{% trans %}Unauthorized{% endtrans %}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for coverage in namespace_coverage %}
+          <tr>
+            <td>{{ coverage.namespace.normalized_name }}</td>
+            <td>{{ gettext("Open") if coverage.namespace.is_open else gettext("Restricted") }}</td>
+            <td>
+              {% if coverage.namespace.status.value == "active" %}
+                <span class="badge badge--success">{% trans %}Active{% endtrans %}</span>
+              {% elif coverage.namespace.status.value == "pending_billing" %}
+                <span class="badge badge--warning">{% trans %}Pending billing{% endtrans %}</span>
+              {% else %}
+                <span class="badge badge--neutral">{% trans %}Frozen{% endtrans %}</span>
+              {% endif %}
+            </td>
+            <td>{{ coverage.authorized }}</td>
+            <td>{{ coverage.unauthorized }}</td>
+            <td>
+              <a href="{{ request.route_path('manage.organization.namespace', organization_name=organization.normalized_name, namespace_id=coverage.namespace.id) }}">{% trans %}View projects{% endtrans %}</a>
+              {% if coverage.namespace.status.value == "pending_billing" %}
+                ·
+                <a href="{{ request.route_path('manage.organization.billing', organization_name=organization.normalized_name) }}">{% trans %}Pay to activate{% endtrans %}</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>{% trans %}Your organization has no reserved namespaces yet.{% endtrans %}</p>
+  {% endif %}
+  <h3>{% trans %}Requests{% endtrans %}</h3>
+  {% if namespace_applications %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{% trans %}Namespace{% endtrans %}</th>
+          <th>{% trans %}Mode{% endtrans %}</th>
+          <th>{% trans %}Status{% endtrans %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for application in namespace_applications %}
+          <tr>
+            <td>{{ application.normalized_name }}</td>
+            <td>{{ gettext("Open") if application.is_open else gettext("Restricted") }}</td>
+            <td>{{ application.status.value }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>{% trans %}No pending requests.{% endtrans %}</p>
+  {% endif %}
+  <h3>{% trans %}Request a namespace{% endtrans %}</h3>
+  {% if organization.orgtype.value == "Company" %}
+    <div class="callout-block callout-block--warning">
+      <p>
+        {% trans %}Namespace reservations for company organizations may be billed.
+        A PyPI administrator will review your request.{% endtrans %}
+      </p>
+    </div>
+  {% else %}
+    <div class="callout-block">
+      <p>
+        {% trans %}Namespace reservations for community organizations are free, subject
+        to administrator approval.{% endtrans %}
+      </p>
+    </div>
+  {% endif %}
+  <form method="post"
+        action="{{ request.route_path('manage.organization.namespaces', organization_name=organization.normalized_name) }}">
+    <input name="csrf_token"
+           type="hidden"
+           value="{{ request.session.get_csrf_token() }}">
+    <div class="form-group">
+      <label for="name">{% trans %}Namespace prefix{% endtrans %}</label>
+      {{ request_namespace_form.name(class_="form-control", id="name", placeholder="litestar") }}
+      {% for error in request_namespace_form.name.errors %}
+        <div class="form-errors">{{ error }}</div>
+      {% endfor %}
+    </div>
+    <div class="form-group form-check">
+      {{ request_namespace_form.is_open(class_="form-check-input", id="is_open") }}
+      <label class="form-check-label" for="is_open">{% trans %}Open (anyone may create matching projects; only yours are authorized){% endtrans %}</label>
+    </div>
+    <div class="form-group">
+      <label for="message">{% trans %}Message (optional){% endtrans %}</label>
+      {{ request_namespace_form.message(class_="form-control", id="message", rows="3") }}
+      {% for error in request_namespace_form.message.errors %}
+        <div class="form-errors">{{ error }}</div>
+      {% endfor %}
+    </div>
+    <button type="submit" class="button button--primary">{% trans %}Submit request{% endtrans %}</button>
+  </form>
+{% endblock %}

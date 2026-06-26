@@ -1,0 +1,71 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "admin/base.html" %}
+
+{% block title %}Namespace Requests{% endblock %}
+
+{% block breadcrumb %}
+  <li class="breadcrumb-item active">Namespace Requests</li>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-body">
+    <form>
+      <div class="input-group input-group-lg">
+        <input id="q" name="q" type="text" class="form-control input-lg" placeholder="Search"{% if query %} value="{{ query }}"{% endif %} aria-describedby="qHelpBlock">
+        <div class="input-group-btn input-group-append">
+          <button type="submit" class="btn btn-default"><i class="fa fa-search"></i></button>
+        </div>
+      </div>
+      <div id="qHelpBlock" class="help-block no-margin">
+        Examples: word "whole phrase"
+        <a href="#" data-input="q" data-append="name:">name:</a>litestar
+        <a href="#" data-input="q" data-append="organization:">org:</a>di-labs
+        <br>
+        Filters:&nbsp;
+        <div class="btn-group btn-group-sm" role="group" data-input="q" data-state="status" aria-label="Status">
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:submitted' in terms else '' }}" data-status="is:submitted">Submitted</button>
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:approved' in terms else '' }}" data-status="is:approved">Approved</button>
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:declined' in terms else '' }}" data-status="is:declined">Declined</button>
+        </div>&nbsp;
+        <div class="btn-group btn-group-sm" role="group" data-input="q" data-state="type" aria-label="Type">
+          <button type="button" class="btn btn-secondary {{ 'active' if 'type:company' in terms else '' }}" data-type="type:company">Company</button>
+          <button type="button" class="btn btn-secondary {{ 'active' if 'type:community' in terms else '' }}" data-type="type:community">Community</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body table-responsive p-0">
+    <table class="table table-hover" id="namespace-applications">
+      <thead>
+      <tr>
+        <th>Namespace</th>
+        <th>Organization</th>
+        <th>Type</th>
+        <th>Mode</th>
+        <th>Submitted by</th>
+        <th>Submitted</th>
+        <th>Status</th>
+      </tr>
+      </thead>
+      <tbody>
+      {% for application in applications %}
+        <tr>
+          <td><a href="{{ request.route_path('admin.namespace_application.detail', namespace_application_id=application.id) }}">{{ application.normalized_name }}</a></td>
+          <td><a href="{{ request.route_path('admin.organization.detail', organization_id=application.organization.id) }}">{{ application.organization.name }}</a></td>
+          <td>{{ application.organization.orgtype.value }}</td>
+          <td>{{ "Open" if application.is_open else "Restricted" }}</td>
+          <td>{{ application.submitted_by.username }}</td>
+          <td>{{ application.submitted }}</td>
+          <td>{{ application.status.value }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

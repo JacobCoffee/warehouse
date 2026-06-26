@@ -23,6 +23,20 @@
             Created on {{ organization.created|format_date() }}
           </p>
         </div>
+        <div class="card-footer p-0">
+          <ul class="nav flex-column">
+            <li class="nav-item">
+              <a href="#namespaces" class="nav-link">
+                Namespaces <span class="float-right badge bg-info">{{ organization.namespace_grants|length }}</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a href="#namespace-applications" class="nav-link">
+                Namespace Requests <span class="float-right badge bg-info">{{ organization.namespace_applications|length }}</span>
+              </a>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <div class="card">
@@ -579,6 +593,131 @@
         </div>
         {% endfor %}
       {% endif %}
+
+      <div class="card">
+        <div class="card-header with-border">
+          <h3 class="card-title">Namespaces</h3>
+          <div class="card-tools">
+            <a href="{{ request.route_path('admin.namespace.list', _query={'organization_name': organization.name}) }}" class="btn btn-tool" title="Manage namespaces for this organization">
+              <i class="fa fa-external-link-alt"></i> Manage
+            </a>
+          </div>
+        </div>
+
+        <div class="card-body">
+          {% set namespace_next = request.route_path('admin.organization.detail', organization_id=organization.id) %}
+          {% if organization.namespace_grants %}
+          <table class="table table-hover" id="namespaces">
+            <thead>
+              <tr>
+                <th>Namespace</th>
+                <th>Mode</th>
+                <th>Role</th>
+                {% if request.has_permission(Permissions.AdminOrganizationsWrite) %}<th>Actions</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+            {% for grant in organization.namespace_grants %}
+              <tr>
+                <td><a href="{{ request.route_path('admin.namespace.detail', namespace_id=grant.namespace.id) }}">{{ grant.namespace.normalized_name }}</a></td>
+                <td>{{ "Open" if grant.namespace.is_open else "Restricted" }}</td>
+                <td>{{ "Owner" if grant.is_owner else "Delegated" }}</td>
+                {% if request.has_permission(Permissions.AdminOrganizationsWrite) %}
+                <td>
+                  <button type="button" class="btn btn-danger btn-sm" data-toggle="modal" data-target="#release-{{ grant.namespace.id }}">Release</button>
+                  <div class="modal fade" id="release-{{ grant.namespace.id }}" tabindex="-1" role="dialog">
+                    <div class="modal-dialog" role="document">
+                      <form method="POST" action="{{ request.route_path('admin.namespace.delete') }}">
+                        <div class="modal-content">
+                          <div class="modal-header">
+                            <h4 class="modal-title">Release {{ grant.namespace.normalized_name }}?</h4>
+                            <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                          </div>
+                          <div class="modal-body">
+                            <p>This removes the reservation. Existing projects are unaffected.</p>
+                            <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+                            <input name="namespace_id" type="hidden" value="{{ grant.namespace.id }}">
+                            <input name="next" type="hidden" value="{{ namespace_next }}">
+                            <div class="form-group">
+                              <label for="reason-{{ grant.namespace.id }}">Reason (required)</label>
+                              <textarea name="reason" id="reason-{{ grant.namespace.id }}" class="form-control" rows="2" required></textarea>
+                            </div>
+                          </div>
+                          <div class="modal-footer justify-content-between">
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger">Release</button>
+                          </div>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                </td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          No namespaces reserved.
+          {% endif %}
+
+          {% if request.has_permission(Permissions.AdminOrganizationsWrite) %}
+          <form method="POST" action="{{ request.route_path('admin.namespace.add') }}" class="mt-3">
+            <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+            <input name="organization_name" type="hidden" value="{{ organization.name }}">
+            <input name="next" type="hidden" value="{{ namespace_next }}">
+            <div class="input-group">
+              <input name="name" type="text" class="form-control" placeholder="Reserve a namespace prefix (e.g. litestar)" required>
+              <div class="input-group-text">
+                <label class="mb-0" title="Restricted (default): only this org may create matching projects. Open: anyone may, but only this org's are 'authorized'."><input name="is_open" type="checkbox" value="1"> Open</label>
+              </div>
+              <div class="input-group-append">
+                <button type="submit" class="btn btn-primary">Reserve</button>
+              </div>
+            </div>
+            <p class="text-muted mt-1 mb-0"><small>Leave <strong>Open</strong> unchecked for a <strong>restricted</strong> reservation (only this org may create matching projects).</small></p>
+          </form>
+          {% endif %}
+        </div>
+      </div> <!-- .card -->
+
+      <div class="card">
+        <div class="card-header with-border">
+          <h3 class="card-title">Namespace Requests</h3>
+          <div class="card-tools">
+            <a href="{{ request.route_path('admin.namespace_application.list') }}" class="btn btn-tool" title="All namespace requests">
+              <i class="fa fa-external-link-alt"></i> Queue
+            </a>
+          </div>
+        </div>
+
+        <div class="card-body table-responsive p-0">
+          {% if organization.namespace_applications %}
+          <table class="table table-hover" id="namespace-applications">
+            <thead>
+              <tr>
+                <th>Namespace</th>
+                <th>Mode</th>
+                <th>Submitted by</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+            {% for application in organization.namespace_applications %}
+              <tr>
+                <td><a href="{{ request.route_path('admin.namespace_application.detail', namespace_application_id=application.id) }}">{{ application.normalized_name }}</a></td>
+                <td>{{ "Open" if application.is_open else "Restricted" }}</td>
+                <td><a href="{{ request.route_path('admin.user.detail', username=application.submitted_by.username) }}">{{ application.submitted_by.username }}</a></td>
+                <td>{{ application.status.value }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% else %}
+          <p class="p-3 mb-0">No namespace requests.</p>
+          {% endif %}
+        </div>
+      </div> <!-- .card -->
 
       <div class="card">
         <div class="card-header with-border">

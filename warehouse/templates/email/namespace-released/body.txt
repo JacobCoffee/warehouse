@@ -1,0 +1,13 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% if reason == "unpaid" %}
+{% trans namespace=namespace, organization_name=organization_name %}The namespace '{{ namespace }}' approved for the '{{ organization_name }}' organization was not paid for within 30 days, so the reservation has been released and the prefix is now available to others.{% endtrans %}
+{% else %}
+{% trans namespace=namespace, organization_name=organization_name %}The suspended namespace '{{ namespace }}' reserved by the '{{ organization_name }}' organization was not reactivated within 90 days, so the reservation has been released and the prefix is now available to others.{% endtrans %}
+{% endif %}
+
+{% trans %}Existing projects under the prefix are unaffected. You may request the namespace again from your organization's Namespaces page.{% endtrans %}
+{% endblock %}

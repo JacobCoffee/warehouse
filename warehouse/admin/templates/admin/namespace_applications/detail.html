@@ -1,0 +1,135 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "admin/application_detail_base.html" %}
+
+{% block app_title %}Namespace request: {{ application.normalized_name }}{% endblock %}
+
+{% block app_breadcrumb %}
+  <li class="breadcrumb-item"><a href="{{ request.route_path('admin.namespace_application.list') }}">Namespace Requests</a></li>
+  <li class="breadcrumb-item active">{{ application.normalized_name }}</li>
+{% endblock %}
+
+{% block app_summary %}
+  <div class="card card-primary">
+    <div class="card-body card-widget widget-user-1">
+      <div class="widget-user-header">
+        <h3 class="widget-user-username text-center">{{ application.normalized_name }}</h3>
+        <h6 class="widget-user-username text-center">{{ "Open" if application.is_open else "Restricted" }}</h6>
+      </div>
+    </div>
+    <div class="card-body text-center">
+      <p class="text-muted mb-1">Submitted on {{ application.submitted|format_date() }}</p>
+      <span class="badge bg-info">{{ application.status.value }}</span>
+    </div>
+  </div>
+{% endblock %}
+
+{% block app_actions %}
+  {% if application.status.value == "submitted" and request.has_permission(Permissions.AdminOrganizationsWrite) %}
+    <form method="POST" action="{{ request.route_path('admin.namespace_application.approve') }}">
+      <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+      <input name="namespace_application_id" type="hidden" value="{{ application.id }}">
+      <div class="custom-control custom-switch mb-2" title="Reserve without billing (e.g. community organizations or out-of-band contracts).">
+        <input type="checkbox" class="custom-control-input" id="waive_billing" name="manual" value="1">
+        <label class="custom-control-label" for="waive_billing">Waive billing</label>
+      </div>
+      <div class="custom-control custom-switch mb-3" title="Jump to the next pending request after this action.">
+        <input type="checkbox" class="custom-control-input" id="turbo" name="turbo" value="1">
+        <label class="custom-control-label" for="turbo">Turbo to next</label>
+      </div>
+      <button type="submit" class="btn btn-success btn-block"><i class="icon fa fa-check"></i> Approve</button>
+    </form>
+    <form method="POST" action="{{ request.route_path('admin.namespace_application.decline') }}" class="mt-2">
+      <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+      <input name="namespace_application_id" type="hidden" value="{{ application.id }}">
+      <button type="submit" class="btn btn-outline-danger btn-block"><i class="icon fa fa-times"></i> Decline</button>
+    </form>
+  {% else %}
+    <p class="text-muted mb-0">No actions available for a {{ application.status.value }} request.</p>
+  {% endif %}
+{% endblock %}
+
+{% block app_main %}
+  <div class="card">
+    <div class="card-header with-border">
+      <h3 class="card-title">Namespace request</h3>
+    </div>
+    <div class="card-body">
+      <dl class="row mb-0">
+        <dt class="col-sm-3">Applicant</dt>
+        <dd class="col-sm-9">
+          <a href="{{ request.route_path('admin.user.detail', username=application.submitted_by.username) }}">{{ application.submitted_by.username }}</a>
+          {% for email in application.submitted_by.emails %}
+            <div>
+              <i class="fa-solid fa-envelope text-muted"></i> {{ email.email }}{% if email.primary %} (primary){% endif %}
+              {% if email.verified %}<i class="fa fa-check text-green" title="Verified"></i>{% else %}<i class="fa fa-times text-red" title="Unverified"></i>{% endif %}
+            </div>
+          {% endfor %}
+        </dd>
+
+        <dt class="col-sm-3">Organization</dt>
+        <dd class="col-sm-9">
+          <a href="{{ request.route_path('admin.organization.detail', organization_id=application.organization.id) }}">{{ application.organization.name }}</a>
+          <span class="badge bg-secondary">{{ application.organization.orgtype.value }}</span>
+          {% if application.organization.orgtype.value == "Company" %}<span class="badge bg-warning">billable</span>{% else %}<span class="badge bg-success">free</span>{% endif %}
+        </dd>
+
+        <dt class="col-sm-3">Requested prefix</dt>
+        <dd class="col-sm-9"><code>{{ application.normalized_name }}</code></dd>
+
+        <dt class="col-sm-3">Mode</dt>
+        <dd class="col-sm-9">
+          {{ "Open" if application.is_open else "Restricted" }}
+          <span class="text-muted">{{ "(anyone may create; only this org's projects are authorized)" if application.is_open else "(only this org may create new matching projects)" }}</span>
+        </dd>
+
+        <dt class="col-sm-3">Submitted</dt>
+        <dd class="col-sm-9">{{ application.submitted }}</dd>
+
+        <dt class="col-sm-3">Message</dt>
+        <dd class="col-sm-9">{{ application.message or "—" }}</dd>
+      </dl>
+    </div>
+  </div>
+{% endblock %}
+
+{% block app_context %}
+  <div class="card">
+    <div class="card-header with-border">
+      <h4 class="card-title">Organization namespaces</h4>
+    </div>
+    <div class="card-body">
+      {% for grant in application.organization.namespace_grants %}
+        <div><a href="{{ request.route_path('admin.namespace.detail', namespace_id=grant.namespace.id) }}">{{ grant.namespace.normalized_name }}</a>{% if grant.is_owner %} (owner){% endif %}</div>
+      {% else %}
+        <i>none!</i>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header with-border">
+      <h4 class="card-title">Submitter's other requests</h4>
+    </div>
+    <div class="card-body">
+      {% for other in application.submitted_by.namespace_applications %}
+        {% if other.id != application.id %}
+          <div><a href="{{ request.route_path('admin.namespace_application.detail', namespace_application_id=other.id) }}">{{ other.normalized_name }}</a> - {{ other.status.value }}</div>
+        {% endif %}
+      {% else %}
+        <i>none!</i>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header with-border">
+      <h4 class="card-title">Organization projects</h4>
+    </div>
+    <div class="card-body">
+      {% for project in application.organization.projects|sort(attribute='name') %}
+        <div><a href="{{ request.route_path('admin.project.detail', project_name=project.normalized_name) }}">{{ project.name }}</a></div>
+      {% else %}
+        <i>none!</i>
+      {% endfor %}
+    </div>
+  </div>
+{% endblock %}

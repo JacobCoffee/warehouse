@@ -4,6 +4,7 @@
 {% set organizations = user.organizations %}
 {% set active_tab = active_tab|default('collaborators') %}
 {% set can_manage = request.has_permission(Permissions.OrganizationsManage) %}
+{% set can_manage_billing = request.has_permission(Permissions.OrganizationsBillingManage) %}
 {% block title %}
   {% trans organization_name=organization.name %}Manage '{{ organization_name }}'{% endtrans %}
 {% endblock %}

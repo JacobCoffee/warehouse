@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% trans namespace=namespace, organization_name=organization_name %}Your request to reserve the namespace '{{ namespace }}' for the '{{ organization_name }}' organization has been submitted.{% endtrans %}
+
+{% trans %}You will receive an email when the request has been reviewed.{% endtrans %}
+{% endblock %}

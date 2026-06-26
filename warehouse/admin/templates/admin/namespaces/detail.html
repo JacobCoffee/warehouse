@@ -1,0 +1,91 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "admin/base.html" %}
+
+{% import "admin/utils/pagination.html" as pagination %}
+
+{% block title %}Namespace {{ namespace.normalized_name }}{% endblock %}
+
+{% block breadcrumb %}
+  <li class="breadcrumb-item"><a href="{{ request.route_path('admin.namespace.list') }}">Namespaces</a></li>
+  <li class="breadcrumb-item active">{{ namespace.normalized_name }}</li>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">{{ namespace.normalized_name }}</h3>
+  </div>
+  <div class="card-body">
+    <dl class="row mb-0">
+      <dt class="col-sm-3">Status</dt>
+      <dd class="col-sm-9">
+        {% if namespace.status.value == "active" %}<span class="badge bg-success">Active</span>
+        {% elif namespace.status.value == "pending_billing" %}<span class="badge bg-warning">Pending billing</span>
+        {% else %}<span class="badge bg-secondary">Frozen</span>{% endif %}
+      </dd>
+      <dt class="col-sm-3">Mode</dt>
+      <dd class="col-sm-9">{{ "Open" if namespace.is_open else "Restricted" }}</dd>
+      <dt class="col-sm-3">Reservation</dt>
+      <dd class="col-sm-9">{{ "Manual (comped)" if namespace.is_manual else "Billed" }}</dd>
+      <dt class="col-sm-3">Organizations</dt>
+      <dd class="col-sm-9">
+        {% for grant in namespace.grants %}
+          <a href="{{ request.route_path('admin.organization.detail', organization_id=grant.organization.id) }}">{{ grant.organization.name }}</a>{% if grant.is_owner %} (owner){% endif %}{% if not loop.last %}, {% endif %}
+        {% endfor %}
+      </dd>
+    </dl>
+  </div>
+  {% if namespace.status.value != "active" and request.has_permission(Permissions.AdminOrganizationsWrite) %}
+  <div class="card-footer">
+    <form method="POST" action="{{ request.route_path('admin.namespace.activate') }}" class="d-inline">
+      <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+      <input name="namespace_id" type="hidden" value="{{ namespace.id }}">
+      <button type="submit" class="btn btn-success btn-sm" title="Manually activate (placeholder for the billing payment hook).">Activate</button>
+    </form>
+    <span class="text-muted">Not enforcing until activated (e.g. upfront payment clears).</span>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-header with-border">
+    <h3 class="card-title">
+      Covered projects
+      <span class="badge bg-success">{{ authorized_count }} authorized</span>
+      <span class="badge bg-warning">{{ unauthorized_count }} unauthorized</span>
+    </h3>
+  </div>
+  <div class="card-body">
+    <p class="text-muted">
+      Unauthorized projects are covered by the prefix but not owned by an organization
+      holding a grant (e.g. grandfathered before the namespace was reserved). To authorize
+      one, bring it into the owning organization via the project's transfer flow; un-consented
+      seizure is intentionally not offered here.
+    </p>
+    {% if projects.items %}
+    <table class="table table-hover table-striped">
+      <thead><tr><th>Project</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for project in projects.items %}
+        <tr>
+          <td>{{ project.name }}</td>
+          <td>
+            {% if project.id in authorized_project_ids %}
+              <span class="badge bg-success">Authorized</span>
+            {% else %}
+              <span class="badge bg-warning">Unauthorized</span>
+            {% endif %}
+          </td>
+          <td><a href="{{ request.route_path('admin.project.detail', project_name=project.normalized_name) }}" class="btn btn-default btn-sm">Manage project</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {{ pagination.paginate(projects) }}
+    {% else %}
+    <p class="mb-0">No projects are covered by this namespace.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
