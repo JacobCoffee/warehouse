@@ -526,12 +526,17 @@ class AddOrganizationProjectForm(wtforms.Form):
 
     new_project_name = wtforms.StringField()
 
-    def __init__(self, *args, project_choices, project_factory, **kwargs):
+    def __init__(
+        self, *args, project_choices, project_factory, namespace_check=None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         self.existing_project_name.choices += [
             (name, name) for name in sorted(project_choices)
         ]
         self.project_factory = project_factory
+        # Optional callable(name) -> error message or None, used to surface
+        # namespace (PEP 752) reservations before the project is created.
+        self.namespace_check = namespace_check
 
     def validate_existing_project_name(self, field):
         if self.add_existing_project.data and not field.data:
@@ -555,6 +560,36 @@ class AddOrganizationProjectForm(wtforms.Form):
                         "Choose a different project name."
                     )
                 )
+            if self.namespace_check is not None and (
+                error := self.namespace_check(field.data)
+            ):
+                raise wtforms.validators.ValidationError(error)
+
+
+class RequestNamespaceForm(wtforms.Form):
+    __params__ = ["name", "is_open", "message"]
+
+    name = wtforms.StringField(
+        validators=[wtforms.validators.InputRequired(message=_("Specify a namespace"))]
+    )
+    is_open = wtforms.BooleanField(default=False)
+    message = wtforms.TextAreaField(
+        validators=[
+            wtforms.validators.Optional(),
+            wtforms.validators.Length(
+                max=1024, message=_("Limit to 1024 characters or less.")
+            ),
+        ]
+    )
+
+    def validate_name(self, field):
+        if not PROJECT_NAME_RE.match(field.data):
+            raise wtforms.validators.ValidationError(
+                _(
+                    "Start and end with a letter or numeral containing "
+                    "only ASCII numeric and '.', '_' and '-'."
+                )
+            )
 
 
 class TransferOrganizationProjectForm(wtforms.Form):

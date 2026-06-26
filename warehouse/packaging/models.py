@@ -26,6 +26,7 @@ from sqlalchemy import (
     UniqueConstraint,
     cast,
     event,
+    exists,
     func,
     or_,
     orm,
@@ -62,12 +63,15 @@ from warehouse.forklift import metadata
 from warehouse.integrations.vulnerabilities.models import VulnerabilityRecord
 from warehouse.observations.models import HasObservations
 from warehouse.organizations.models import (
+    Namespace,
+    NamespaceGrant,
     Organization,
     OrganizationProject,
     OrganizationRole,
     OrganizationRoleType,
     Team,
     TeamProjectRole,
+    namespace_covers,
 )
 from warehouse.sitemap.models import SitemapMixin
 from warehouse.utils import dotted_navigator, wheel
@@ -297,6 +301,46 @@ class Project(SitemapMixin, HasEvents, HasObservations, db.Model):
                 raise KeyError from None
         except NoResultFound:
             raise KeyError from None
+
+    @property
+    def namespace(self):
+        """The :class:`Namespace` (PEP 752) covering this project, or None.
+
+        Matches at a hyphen-component boundary. Namespaces are not supposed to
+        overlap; if they somehow do, the broadest (shortest) prefix is returned
+        deterministically.
+        """
+        session = orm_session_from_obj(self)
+        return session.scalars(
+            select(Namespace)
+            .where(namespace_covers(Namespace.normalized_name, self.normalized_name))
+            .order_by(func.length(Namespace.normalized_name))
+        ).first()
+
+    @property
+    def namespace_authorized(self):
+        """Whether this project is *authorized* under its covering namespace.
+
+        ``True``/``False`` when the project falls under a namespace (authorized
+        iff owned by an organization holding a grant on it), or ``None`` when it
+        falls under no namespace.
+        """
+        namespace = self.namespace
+        if namespace is None:
+            return None
+        session = orm_session_from_obj(self)
+        return bool(
+            session.scalar(
+                select(
+                    exists().where(
+                        OrganizationProject.project_id == self.id,
+                        NamespaceGrant.namespace_id == namespace.id,
+                        NamespaceGrant.organization_id
+                        == OrganizationProject.organization_id,
+                    )
+                )
+            )
+        )
 
     def __acl__(self):
         session = orm_session_from_obj(self)

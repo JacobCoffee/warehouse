@@ -30,6 +30,7 @@ from warehouse.email import (
 from warehouse.events.tags import EventTag
 from warehouse.manage.views import get_user_role_in_project
 from warehouse.observations.models import OBSERVATION_KIND_MAP, ObservationKind
+from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.packaging.models import File, JournalEntry, Project, Release, Role
 from warehouse.packaging.tasks import update_release_description
 from warehouse.search.tasks import reindex_project as _reindex_project
@@ -208,11 +209,27 @@ def project_detail(project, request):
         .limit(30)
     )
 
+    # The PEP 752 namespace covering this project, if any, plus whether this
+    # project is authorized under it (owned by an org holding a grant).
+    covering_namespace = project.namespace
+    namespace_authorized = project.namespace_authorized
+    # If nothing is reserved yet, surface a pending request covering this name.
+    covering_namespace_application = (
+        None
+        if covering_namespace is not None
+        else request.find_service(
+            IOrganizationService, context=None
+        ).find_covering_namespace_application(project.normalized_name)
+    )
+
     return {
         "project": project,
         "releases": releases,
         "maintainers": maintainers,
         "journal": journal,
+        "covering_namespace": covering_namespace,
+        "namespace_authorized": namespace_authorized,
+        "covering_namespace_application": covering_namespace_application,
         "oidc_publishers": project.oidc_publishers,
         "ONE_MIB": ONE_MIB,
         "MAX_FILESIZE": MAX_FILESIZE,

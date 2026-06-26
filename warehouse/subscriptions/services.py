@@ -25,6 +25,27 @@ from warehouse.subscriptions.models import (
     StripeSubscriptionStatus,
 )
 
+# Product name for the per-namespace add-on, kept distinct from the seat
+# product so namespace reservations are billed as a flat charge (never seats).
+NAMESPACE_PRODUCT_NAME = "Namespace reservation"
+NAMESPACE_PRICE_UNIT_AMOUNT = 900  # $9.00 / month
+
+
+def cancel_namespace_subscription(billing_service, subscription_service, namespace):
+    """Cancel and tear down the add-on subscription funding ``namespace``, if any.
+
+    Idempotent: a no-op when the namespace has no subscription, and only calls
+    Stripe when the subscription isn't already canceled. Used whenever a namespace
+    is released (admin release, lapse-release jobs, org deletion) so the customer
+    stops being charged for a reservation that no longer exists.
+    """
+    subscription = namespace.subscription
+    if subscription is None:
+        return
+    if subscription.status != StripeSubscriptionStatus.Canceled:
+        billing_service.cancel_subscription(subscription.subscription_id)
+    subscription_service.delete_subscription(subscription.id)
+
 
 class GenericBillingService:
     def __init__(self, api, publishable_key, webhook_secret, domain):
@@ -76,7 +97,9 @@ class GenericBillingService:
             description=description[:300],
         )
 
-    def create_checkout_session(self, customer_id, price_ids, success_url, cancel_url):
+    def create_checkout_session(
+        self, customer_id, price_ids, success_url, cancel_url, extra_metadata=None
+    ):
         """
         # Create new Checkout Session for the order
         # For full details see https://stripe.com/docs/api/checkout/sessions/create
@@ -87,7 +110,11 @@ class GenericBillingService:
             cancel_url=cancel_url,
             mode="subscription",
             line_items=[{"price": price_id} for price_id in price_ids],
-            metadata={"billing_service": "pypi", "domain": self.domain},
+            metadata={
+                "billing_service": "pypi",
+                "domain": self.domain,
+                **(extra_metadata or {}),
+            },
             # Uncomment `automatic_tax` to calculate tax automatically.
             # Requires active tax settings on Stripe Dashboard.
             # https://dashboard.stripe.com/settings/tax/activate
@@ -449,6 +476,41 @@ class StripeSubscriptionService:
 
         return subscription
 
+    def add_namespace_subscription(
+        self, customer_id, subscription_id, subscription_item_id, billing_email
+    ):
+        """
+        Create a namespace add-on subscription for the given customer. Unlike
+        ``add_subscription`` this is NOT linked to the organization's seats: the
+        caller links it to a namespace via the organization service. Quantity is
+        always 1 (one reserved namespace per add-on subscription).
+        """
+        subscription_price = self.get_or_create_namespace_subscription_price()
+
+        stripe_customer = self.get_stripe_customer(
+            self.find_stripe_customer_id(customer_id)
+        )
+        stripe_customer.billing_email = billing_email
+
+        subscription = StripeSubscription(
+            stripe_customer_id=stripe_customer.id,
+            subscription_id=subscription_id,
+            subscription_price_id=subscription_price.id,
+            status=StripeSubscriptionStatus.Active,
+        )
+        self.db.add(subscription)
+        self.db.flush()  # generate subscription.id  # ast-grep-ignore: db-flush
+
+        subscription_item = StripeSubscriptionItem(
+            subscription_item_id=subscription_item_id,
+            subscription_id=subscription.id,
+            subscription_price_id=subscription_price.id,
+            quantity=1,
+        )
+        self.db.add(subscription_item)
+
+        return subscription
+
     def update_subscription_status(self, id, status):
         """
         Update the status of a subscription object by subscription.id
@@ -623,34 +685,65 @@ class StripeSubscriptionService:
 
         self.db.delete(subscription_product)
 
+    def _create_subscription_price(self, *, product_name, description, unit_amount):
+        # Shared get-or-create tail: a monthly USD price under a freshly created
+        # product. See Stripe tax codes: https://stripe.com/docs/tax/tax-categories
+        subscription_product = self.add_subscription_product(
+            product_name=product_name,
+            description=description,
+            product_id=None,
+            tax_code="txcd_10103001",  # Software as a service (SaaS) - business use
+        )
+        return self.add_subscription_price(
+            price_id=None,
+            currency="usd",
+            subscription_product_id=subscription_product.id,
+            unit_amount=unit_amount,
+            recurring=StripeSubscriptionPriceInterval.Month,
+            tax_behavior="inclusive",
+        )
+
     def get_or_create_default_subscription_price(self):
         """
-        Get the default subscription price or initialize one if nothing is found
+        Get the default (seat) subscription price or initialize one if nothing
+        is found. The namespace add-on price is excluded so the two coexist.
         """
         try:
-            subscription_price = (
+            return (
                 self.db.query(StripeSubscriptionPrice)
-                .filter(StripeSubscriptionPrice.is_active)
+                .join(StripeSubscriptionProduct)
+                .filter(
+                    StripeSubscriptionPrice.is_active,
+                    StripeSubscriptionProduct.product_name != NAMESPACE_PRODUCT_NAME,
+                )
                 .one()
             )
         except NoResultFound:
-            subscription_product = self.add_subscription_product(
+            return self._create_subscription_price(
                 product_name="PyPI",
                 description="Organization account for companies",
-                product_id=None,
-                # See Stripe docs for tax codes. https://stripe.com/docs/tax/tax-categories # noqa: E501
-                tax_code="txcd_10103001",  # Software as a service (SaaS) - business use
-            )
-            subscription_price = self.add_subscription_price(
-                price_id=None,
-                currency="usd",
-                subscription_product_id=subscription_product.id,
                 unit_amount=500,
-                recurring=StripeSubscriptionPriceInterval.Month,
-                tax_behavior="inclusive",
             )
 
-        return subscription_price
+    def get_or_create_namespace_subscription_price(self):
+        """
+        Get the per-namespace add-on price (a flat monthly charge, billed at
+        quantity 1 - not seats), creating its product/price if missing.
+        """
+        subscription_price = (
+            self.db.query(StripeSubscriptionPrice)
+            .join(StripeSubscriptionProduct)
+            .filter(
+                StripeSubscriptionPrice.is_active,
+                StripeSubscriptionProduct.product_name == NAMESPACE_PRODUCT_NAME,
+            )
+            .first()
+        )
+        return subscription_price or self._create_subscription_price(
+            product_name=NAMESPACE_PRODUCT_NAME,
+            description="PEP 752 namespace reservation add-on",
+            unit_amount=NAMESPACE_PRICE_UNIT_AMOUNT,
+        )
 
     def get_subscription_price(self, subscription_price_id):
         """

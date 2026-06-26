@@ -29,10 +29,14 @@ class IGenericBillingService(Interface):
         Update a Customer resource via Billing API with the given name and description
         """
 
-    def create_checkout_session(customer_id, price_ids, success_url, cancel_url):
+    def create_checkout_session(
+        customer_id, price_ids, success_url, cancel_url, extra_metadata=None
+    ):
         """
         # Create new Checkout Session for the order
         # For full details see https://stripe.com/docs/api/checkout/sessions/create
+        # ``extra_metadata`` is merged into the session metadata (e.g. to carry a
+        # ``namespace_id`` so the webhook can activate a namespace add-on).
         """
 
     def create_portal_session(customer_id, return_url):
@@ -170,6 +174,14 @@ class ISubscriptionService(Interface):
         with the specified customer ID and subscription ID
         """
 
+    def add_namespace_subscription(
+        customer_id, subscription_id, subscription_item_id, billing_email
+    ):
+        """
+        Create a namespace add-on subscription (not linked to org seats) for the
+        specified customer ID and subscription ID.
+        """
+
     def update_subscription_status(id, status):
         """
         Update the status of a subscription object by subscription.id
@@ -240,6 +252,11 @@ class ISubscriptionService(Interface):
     def delete_subscription_product(subscription_product_id):
         """
         Delete a subscription product
+        """
+
+    def get_or_create_namespace_subscription_price():
+        """
+        Get or create the per-namespace add-on price (flat monthly, quantity 1).
         """
 
     def get_or_create_default_subscription_price():

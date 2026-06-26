@@ -22,6 +22,7 @@ from warehouse.admin.flags import AdminFlagValue
 from warehouse.authnz import Permissions
 from warehouse.email import (
     send_canceled_as_invited_organization_member_email,
+    send_namespace_request_submitted_email,
     send_new_organization_requested_email,
     send_organization_deleted_email,
     send_organization_member_invite_canceled_email,
@@ -44,6 +45,7 @@ from warehouse.manage.forms import (
     CreateTeamForm,
     InformationRequestResponseForm,
     OrganizationActivateBillingForm,
+    RequestNamespaceForm,
     SaveOrganizationForm,
     SaveOrganizationNameForm,
     TransferOrganizationProjectForm,
@@ -71,6 +73,7 @@ from warehouse.oidc.models import (
 )
 from warehouse.organizations import IOrganizationService
 from warehouse.organizations.models import (
+    NamespaceStatus,
     Organization,
     OrganizationApplication,
     OrganizationApplicationStatus,
@@ -81,9 +84,13 @@ from warehouse.organizations.models import (
     TermsOfServiceEngagement,
 )
 from warehouse.packaging import IProjectService, Project, Role
+from warehouse.packaging.interfaces import ProjectNameUnavailableNamespaceError
 from warehouse.packaging.models import JournalEntry, ProjectFactory
 from warehouse.subscriptions import IBillingService, ISubscriptionService
-from warehouse.subscriptions.services import MockStripeBillingService
+from warehouse.subscriptions.services import (
+    MockStripeBillingService,
+    cancel_namespace_subscription,
+)
 from warehouse.utils.http import is_safe_url
 from warehouse.utils.organization import confirm_organization
 from warehouse.utils.paginate import paginate_url_factory
@@ -522,6 +529,16 @@ class ManageOrganizationSettingsViews:
         if self.organization.subscriptions:
             for subscription in self.organization.subscriptions:
                 self.billing_service.cancel_subscription(subscription.subscription_id)
+        # Cancel add-on subscriptions for namespaces this org owns; the namespaces
+        # themselves are released as part of delete_organization.
+        subscription_service = self.request.find_service(
+            ISubscriptionService, context=None
+        )
+        for grant in self.organization.namespace_grants:
+            if grant.is_owner:
+                cancel_namespace_subscription(
+                    self.billing_service, subscription_service, grant.namespace
+                )
 
         self.organization_service.delete_organization(self.organization.id)
 
@@ -575,18 +592,25 @@ class ManageOrganizationBillingViews:
             return customer["id"]
         return self.organization.customer.customer_id
 
+    def _synced_price_id(self, price):
+        # Sync a subscription price (and its product) to the billing provider and
+        # return the provider price id for use in a checkout session.
+        self.billing_service.sync_product(price.subscription_product)
+        self.billing_service.sync_price(price)
+        return price.price_id
+
     @property
     def price_id(self):
-        # Get or create default subscription price with subscription service.
-        default_subscription_price = (
+        return self._synced_price_id(
             self.subscription_service.get_or_create_default_subscription_price()
         )
-        # Synchronize product and price with billing service.
-        self.billing_service.sync_product(
-            default_subscription_price.subscription_product
+
+    @property
+    def namespace_price_id(self):
+        # The per-namespace add-on price (flat monthly charge, not seats).
+        return self._synced_price_id(
+            self.subscription_service.get_or_create_namespace_subscription_price()
         )
-        self.billing_service.sync_price(default_subscription_price)
-        return default_subscription_price.price_id
 
     @property
     def return_url(self):
@@ -627,6 +651,22 @@ class ManageOrganizationBillingViews:
         return HTTPSeeOther(manage_subscription_url)
 
     @view_config(
+        route_name="manage.organization.billing",
+        renderer="warehouse:templates/manage/organization/billing.html",
+        request_method="GET",
+    )
+    def billing(self):
+        """Unified billing home: subscription/seats plus namespace add-ons."""
+        return {
+            "organization": self.organization,
+            "namespace_grants": (
+                self.organization_service.get_organization_namespace_grants(
+                    self.organization.id
+                )
+            ),
+        }
+
+    @view_config(
         route_name="manage.organization.activate_subscription",
         renderer="warehouse:templates/manage/organization/activate_subscription.html",
     )
@@ -658,6 +698,48 @@ class ManageOrganizationBillingViews:
             return self.create_subscription()
         # Manage subscription if there is an existing subscription.
         return self.manage_subscription()
+
+    @view_config(
+        route_name="manage.organization.activate_namespace",
+        request_method="POST",
+    )
+    def activate_namespace(self):
+        """Start upfront payment for an approved-but-unpaid namespace add-on.
+
+        Creates a dedicated checkout session carrying the namespace id; the
+        billing webhook attaches the subscription and flips the namespace to
+        ``active`` once payment clears.
+        """
+        namespace = self.organization_service.get_namespace(
+            self.request.POST.get("namespace_id")
+        )
+        # Only a pending-billing namespace this organization holds a grant on.
+        if (
+            namespace is None
+            or namespace.status != NamespaceStatus.PendingBilling
+            or not any(
+                grant.namespace_id == namespace.id
+                for grant in self.organization.namespace_grants
+            )
+        ):
+            raise HTTPNotFound
+
+        checkout_session = self.billing_service.create_checkout_session(
+            customer_id=self.customer_id,
+            price_ids=[self.namespace_price_id],
+            success_url=self.return_url,
+            cancel_url=self.return_url,
+            extra_metadata={"namespace_id": str(namespace.id)},
+        )
+        checkout_url = checkout_session["url"]
+        if isinstance(self.billing_service, MockStripeBillingService):
+            # Use local mock of billing UI, carrying the namespace through.
+            checkout_url = self.request.route_path(
+                "mock.billing.checkout-session",
+                organization_name=self.organization.normalized_name,
+                _query={"namespace_id": str(namespace.id)},
+            )
+        return HTTPSeeOther(checkout_url)
 
 
 @view_defaults(
@@ -749,6 +831,134 @@ class ManageOrganizationTeamsViews:
 
 
 @view_defaults(
+    route_name="manage.organization.namespaces",
+    context=Organization,
+    renderer="warehouse:templates/manage/organization/namespaces.html",
+    uses_session=True,
+    require_active_organization=True,
+    require_csrf=True,
+    require_methods=False,
+    permission=Permissions.OrganizationsManage,
+    has_translations=True,
+    require_reauth=True,
+)
+class ManageOrganizationNamespacesViews:
+    def __init__(self, organization, request):
+        self.organization = organization
+        self.request = request
+        self.organization_service = request.find_service(
+            IOrganizationService, context=None
+        )
+
+    @property
+    def default_response(self):
+        grants = self.organization_service.get_organization_namespace_grants(
+            self.organization.id
+        )
+        # Per reserved namespace, cheap authorized/unauthorized COUNTS (the full
+        # project lists live on the paginated per-namespace detail page).
+        namespace_coverage = []
+        for grant in grants:
+            authorized, unauthorized = (
+                self.organization_service.namespace_coverage_counts(grant.namespace)
+            )
+            namespace_coverage.append(
+                {
+                    "namespace": grant.namespace,
+                    "authorized": authorized,
+                    "unauthorized": unauthorized,
+                }
+            )
+        return {
+            "organization": self.organization,
+            "namespace_grants": grants,
+            "namespace_coverage": namespace_coverage,
+            "namespace_applications": (
+                self.organization_service.get_organization_namespace_applications(
+                    self.organization.id
+                )
+            ),
+            "request_namespace_form": RequestNamespaceForm(self.request.POST),
+        }
+
+    @view_config(request_method="GET")
+    def manage_organization_namespaces(self):
+        return self.default_response
+
+    @view_config(request_method="POST")
+    def request_namespace(self):
+        form = RequestNamespaceForm(self.request.POST)
+        if not form.validate():
+            response = self.default_response
+            response["request_namespace_form"] = form
+            return response
+
+        application = self.organization_service.add_namespace_application(
+            form.name.data,
+            self.organization.id,
+            self.request.user,
+            is_open=form.is_open.data,
+            message=form.message.data or "",
+        )
+        send_namespace_request_submitted_email(
+            self.request,
+            self.request.user,
+            organization_name=self.organization.name,
+            namespace=application.normalized_name,
+        )
+        self.request.session.flash(
+            self.request._("Namespace reservation request submitted"),
+            queue="success",
+        )
+        return HTTPSeeOther(self.request.path)
+
+
+@view_config(
+    route_name="manage.organization.namespace",
+    context=Organization,
+    renderer="warehouse:templates/manage/organization/namespace.html",
+    uses_session=True,
+    require_active_organization=True,
+    require_csrf=True,
+    require_methods=False,
+    permission=Permissions.OrganizationsManage,
+    has_translations=True,
+    require_reauth=True,
+)
+def manage_organization_namespace(organization, request):
+    organization_service = request.find_service(IOrganizationService, context=None)
+    namespace = organization_service.get_namespace(request.matchdict["namespace_id"])
+    # Only namespaces this organization holds a grant on are visible here.
+    if namespace is None or not any(
+        grant.namespace_id == namespace.id for grant in organization.namespace_grants
+    ):
+        raise HTTPNotFound
+
+    try:
+        page_num = int(request.params.get("page", 1))
+    except ValueError:
+        raise HTTPBadRequest("'page' must be an integer.") from None
+
+    projects = SQLAlchemyORMPage(
+        organization_service.namespace_covered_projects_query(namespace),
+        page=page_num,
+        items_per_page=25,
+        url_maker=paginate_url_factory(request),
+    )
+    authorized, unauthorized = organization_service.namespace_coverage_counts(namespace)
+    return {
+        "organization": organization,
+        "namespace": namespace,
+        "projects": projects,
+        "authorized_project_ids": organization_service.namespace_authorized_project_ids(
+            namespace
+        ),
+        "authorized_count": authorized,
+        "unauthorized_count": unauthorized,
+    }
+
+
+@view_defaults(
     route_name="manage.organization.projects",
     context=Organization,
     renderer="warehouse:templates/manage/organization/projects.html",
@@ -800,8 +1010,25 @@ class ManageOrganizationProjectsViews:
                 self.request.POST,
                 project_choices=project_choices,
                 project_factory=project_factory,
+                namespace_check=self._namespace_check,
             ),
         }
+
+    def _namespace_check(self, name):
+        """Surface namespace (PEP 752) reservations for a new project name.
+
+        Returns an error message if ``name`` falls under a restricted namespace
+        this organization may not create under, else None.
+        """
+        project_service = self.request.find_service(IProjectService)
+        try:
+            project_service.check_namespace(name, organization_id=self.organization.id)
+        except ProjectNameUnavailableNamespaceError:
+            return self.request._(
+                "This project name is reserved by another organization's namespace. "
+                "Choose a different project name."
+            )
+        return None
 
     @view_config(request_method="GET", permission=Permissions.OrganizationsRead)
     def manage_organization_projects(self):
@@ -869,6 +1096,10 @@ class ManageOrganizationProjectsViews:
                     request=self.request,
                     creator_is_owner=False,
                     ratelimited=False,
+                    # Authorize against this org's namespace grants without
+                    # creating an ownership row; ownership is attached below via
+                    # ``add_organization_project_and_notify``.
+                    for_organization_id=self.organization.id,
                 )
             except HTTPException as exc:
                 form.new_project_name.errors.append(exc.detail)
@@ -1678,11 +1909,18 @@ class ManageOrganizationPublishingViews:
         self.request = request
         self.metrics = self.request.metrics
         self.project_service = self.request.find_service(IProjectService)
+
+        def _check_namespace(project_name):
+            self.project_service.check_namespace(
+                project_name, organization_id=self.organization.id
+            )
+
         self.pending_github_publisher_form = PendingGitHubPublisherForm(
             self.request.POST,
             api_token=self.request.registry.settings.get("github.token"),
             route_url=self.request.route_url,
             check_project_name=self.project_service.check_project_name,
+            check_namespace=_check_namespace,
             user=request.user,  # Still need to pass user for form validation
         )
         _gl_issuers = GitLabPublisher.get_available_issuer_urls(
@@ -1692,6 +1930,7 @@ class ManageOrganizationPublishingViews:
             self.request.POST,
             route_url=self.request.route_url,
             check_project_name=self.project_service.check_project_name,
+            check_namespace=_check_namespace,
             user=request.user,
             issuer_url_choices=_gl_issuers,
         )
@@ -1699,12 +1938,14 @@ class ManageOrganizationPublishingViews:
             self.request.POST,
             route_url=self.request.route_url,
             check_project_name=self.project_service.check_project_name,
+            check_namespace=_check_namespace,
             user=request.user,
         )
         self.pending_activestate_publisher_form = PendingActiveStatePublisherForm(
             self.request.POST,
             route_url=self.request.route_url,
             check_project_name=self.project_service.check_project_name,
+            check_namespace=_check_namespace,
             user=request.user,
         )
 

@@ -13,12 +13,15 @@ from pyramid.httpexceptions import HTTPPermanentRedirect
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     Enum,
     FetchedValue,
     ForeignKey,
     Index,
     UniqueConstraint,
     func,
+    literal,
+    or_,
     orm,
     text,
 )
@@ -111,6 +114,198 @@ class OrganizationProject(db.Model):
     project: Mapped[Project] = relationship(lazy=False)
 
 
+def namespace_covers(prefix_column, normalized_name):
+    """SQL predicate: ``prefix_column`` (a namespace/application name column) is a
+    PEP 752 prefix covering ``normalized_name`` - equal to it, or its
+    hyphen-component-boundary ancestor (``foo`` covers ``foo`` and ``foo-bar``
+    but not ``foobar``)."""
+    return or_(
+        prefix_column == normalized_name,
+        literal(normalized_name).like(prefix_column.concat("-%")),
+    )
+
+
+def covered_by_namespace(name_column, prefix):
+    """SQL predicate: ``name_column`` (a project/namespace name column) falls
+    under the namespace ``prefix`` - equal to it, or a hyphen-boundary
+    descendant. The inverse direction of :func:`namespace_covers`."""
+    return or_(
+        name_column == prefix,
+        name_column.like(literal(prefix).concat("-%")),
+    )
+
+
+class NamespaceStatus(enum.StrEnum):
+    # Approved but awaiting upfront payment: holds the name, does NOT enforce.
+    PendingBilling = "pending_billing"
+    # Paid (or comped/community): enforces the PEP 752 gate.
+    Active = "active"
+    # Was active, billing lapsed: held but unusable until released.
+    Frozen = "frozen"
+
+
+class Namespace(db.Model):
+    """A reserved project-name prefix (PEP 752 implicit namespace).
+
+    Covers the prefix itself and any project whose normalized name begins with
+    ``<prefix>-`` (hyphen-component boundary): ``foo`` covers ``foo`` and
+    ``foo-bar`` but NOT ``foobar``. Ownership/authorization is expressed via
+    :class:`NamespaceGrant` rows; in this POC only organizations may hold grants.
+    """
+
+    __tablename__ = "namespaces"
+    __table_args__ = (
+        CheckConstraint(
+            "name ~* '^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$'::text",
+            name="namespace_valid_name",
+        ),
+    )
+
+    __repr__ = make_repr("normalized_name")
+
+    name: Mapped[str]
+    # Generated column: can never drift from ``name``, which keeps the
+    # ``LIKE normalized_name || '-%'`` coverage query free of wildcard hazards.
+    normalized_name: Mapped[str] = mapped_column(
+        Computed("normalize_pep426_name(name)", persisted=True),
+        unique=True,
+    )
+    is_open: Mapped[bool_false] = mapped_column(
+        comment="When true, anyone may create matching projects (else restricted).",
+    )
+    is_manual: Mapped[bool_false] = mapped_column(
+        comment="Admin/comped reservation (free) vs billed.",
+    )
+    status: Mapped[NamespaceStatus] = mapped_column(
+        Enum(NamespaceStatus, values_callable=lambda x: [e.value for e in x]),
+        server_default=NamespaceStatus.Active.value,
+        comment="Billing lifecycle: pending_billing / active / frozen.",
+    )
+    # When the namespace last entered its current status; drives the lapse
+    # timers (30d unpaid release from pending_billing, 90d release from frozen).
+    status_changed: Mapped[datetime_now]
+    created: Mapped[datetime_now]
+
+    grants: Mapped[list[NamespaceGrant]] = relationship(
+        back_populates="namespace",
+        cascade="all, delete-orphan",
+    )
+    # The dedicated add-on subscription that funds this namespace, if billed.
+    subscription: Mapped[StripeSubscription | None] = relationship(
+        secondary="namespace_stripe_subscriptions",
+        uselist=False,
+        viewonly=True,
+    )
+
+    def notification_recipients(self):
+        """``(user, organization_name)`` pairs to notify about this namespace -
+        every owner of every organization holding a grant on it."""
+        return [
+            (user, grant.organization.name)
+            for grant in self.grants
+            for user in grant.organization.owners
+        ]
+
+
+class NamespaceGrant(db.Model):
+    """An organization's claim on a :class:`Namespace`.
+
+    ``is_owner`` marks the organization that reserved the namespace; additional
+    (delegated) grants are forward-compat for full PEP 752 and unused in the POC.
+    """
+
+    __tablename__ = "namespace_grants"
+    __table_args__ = (
+        Index("namespace_grants_namespace_id_idx", "namespace_id"),
+        Index("namespace_grants_organization_id_idx", "organization_id"),
+        UniqueConstraint(
+            "namespace_id",
+            "organization_id",
+            name="_namespace_grants_namespace_organization_uc",
+        ),
+    )
+
+    __repr__ = make_repr("namespace_id", "organization_id")
+
+    namespace_id: Mapped[UUID] = mapped_column(
+        ForeignKey("namespaces.id", onupdate="CASCADE", ondelete="CASCADE"),
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", onupdate="CASCADE", ondelete="CASCADE"),
+    )
+    is_owner: Mapped[bool_false] = mapped_column(
+        comment="True for the reserving organization's grant (vs delegated).",
+    )
+    created: Mapped[datetime_now]
+
+    namespace: Mapped[Namespace] = relationship(back_populates="grants", lazy=False)
+    organization: Mapped[Organization] = relationship(
+        back_populates="namespace_grants", lazy=False
+    )
+
+
+class NamespaceApplicationStatus(enum.StrEnum):
+    Submitted = "submitted"
+    Declined = "declined"
+    Approved = "approved"
+
+
+class NamespaceApplication(db.Model):
+    """A request by an organization to reserve a namespace (PEP 752).
+
+    Mirrors :class:`OrganizationApplication`: an org owner submits a request,
+    which an admin approves (creating the :class:`Namespace` + owner grant) or
+    declines.
+    """
+
+    __tablename__ = "namespace_applications"
+    __table_args__ = (
+        CheckConstraint(
+            "name ~* '^([A-Z0-9]|[A-Z0-9][A-Z0-9._-]*[A-Z0-9])$'::text",
+            name="namespace_application_valid_name",
+        ),
+        Index("namespace_applications_organization_id_idx", "organization_id"),
+        Index("namespace_applications_submitted_by_id_idx", "submitted_by_id"),
+    )
+
+    __repr__ = make_repr("normalized_name", "organization_id")
+
+    name: Mapped[str]
+    normalized_name: Mapped[str] = mapped_column(
+        Computed("normalize_pep426_name(name)", persisted=True),
+    )
+    is_open: Mapped[bool_false] = mapped_column(
+        comment="Requested mode: open vs restricted.",
+    )
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", onupdate="CASCADE", ondelete="CASCADE"),
+        comment="Organization requesting the reservation.",
+    )
+    submitted_by_id: Mapped[UUID] = mapped_column(
+        ForeignKey(
+            "users.id", deferrable=True, initially="DEFERRED", ondelete="CASCADE"
+        ),
+        comment="User who submitted the request.",
+    )
+    submitted: Mapped[datetime_now] = mapped_column(index=True)
+    status: Mapped[NamespaceApplicationStatus] = mapped_column(
+        Enum(
+            NamespaceApplicationStatus,
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        server_default=NamespaceApplicationStatus.Submitted.value,
+        comment="Status of the request.",
+    )
+    message: Mapped[str] = mapped_column(server_default="")
+
+    organization: Mapped[Organization] = relationship(
+        lazy=False, back_populates="namespace_applications"
+    )
+    submitted_by: Mapped[User] = relationship(
+        lazy=False, back_populates="namespace_applications"
+    )
+
+
 class OrganizationStripeSubscription(db.Model):
     __tablename__ = "organization_stripe_subscriptions"
     __table_args__ = (
@@ -137,6 +332,44 @@ class OrganizationStripeSubscription(db.Model):
     )
 
     organization: Mapped[Organization] = relationship(lazy=False)
+    subscription: Mapped[StripeSubscription] = relationship(lazy=False)
+
+
+class NamespaceStripeSubscription(db.Model):
+    """Links a namespace add-on to its own Stripe subscription.
+
+    Each billed namespace carries a dedicated subscription on the owning
+    organization's existing Stripe customer - an add-on, separate from the seat
+    subscription - so its billing lifecycle (activation, lapse, release) is
+    independent of the organization's seats.
+    """
+
+    __tablename__ = "namespace_stripe_subscriptions"
+    __table_args__ = (
+        Index("namespace_stripe_subscriptions_namespace_id_idx", "namespace_id"),
+        Index("namespace_stripe_subscriptions_subscription_id_idx", "subscription_id"),
+        # A namespace has at most one add-on subscription, and a subscription
+        # funds at most one namespace (prevents duplicate-checkout double-charges).
+        UniqueConstraint(
+            "namespace_id",
+            name="_namespace_stripe_subscriptions_namespace_uc",
+        ),
+        UniqueConstraint(
+            "subscription_id",
+            name="_namespace_stripe_subscriptions_subscription_uc",
+        ),
+    )
+
+    __repr__ = make_repr("namespace_id", "subscription_id")
+
+    namespace_id: Mapped[UUID] = mapped_column(
+        ForeignKey("namespaces.id", onupdate="CASCADE", ondelete="CASCADE"),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(
+        ForeignKey("stripe_subscriptions.id", onupdate="CASCADE", ondelete="CASCADE"),
+    )
+
+    namespace: Mapped[Namespace] = relationship(lazy=False)
     subscription: Mapped[StripeSubscription] = relationship(lazy=False)
 
 
@@ -410,6 +643,17 @@ class Organization(OrganizationMixin, HasEvents, db.Model):
     filtered_index_policies: Mapped[list[FilteredIndexPolicy]] = relationship(
         back_populates="organization",
         cascade="all, delete-orphan",
+    )
+    namespace_grants: Mapped[list[NamespaceGrant]] = relationship(
+        back_populates="organization",
+        # The FK is ON DELETE CASCADE and not-null; never null it on delete
+        # (e.g. when an owning org is deleted) - let the DB cascade remove grants.
+        passive_deletes="all",
+    )
+    namespace_applications: Mapped[list[NamespaceApplication]] = relationship(
+        back_populates="organization",
+        viewonly=True,
+        order_by=NamespaceApplication.submitted.desc(),
     )
 
     @property

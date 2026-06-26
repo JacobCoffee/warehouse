@@ -163,6 +163,127 @@ class IOrganizationService(Interface):
         Removes an association between the specified organization and project
         """
 
+    def get_namespace(namespace_id):
+        """
+        Return the namespace for the given id, or None.
+        """
+
+    def get_namespace_by_name(name):
+        """
+        Return the namespace whose normalized name matches ``name``, or None.
+        """
+
+    def find_covering_namespace_application(normalized_name):
+        """
+        Return a pending namespace application covering ``normalized_name``, or
+        None.
+        """
+
+    def find_covering_namespace(normalized_name):
+        """
+        Return the namespace that covers ``normalized_name`` at a
+        hyphen-component boundary, or None.
+        """
+
+    def namespace_covered_projects_query(namespace):
+        """
+        Return a paginatable ``select`` of projects covered by the namespace.
+        """
+
+    def namespace_authorized_project_ids(namespace):
+        """
+        Return the set of authorized project ids covered by the namespace.
+        """
+
+    def namespace_coverage_counts(namespace):
+        """
+        Return ``(authorized_count, unauthorized_count)`` for the namespace.
+        """
+
+    def add_namespace(name, *, is_open=False, is_manual=False, status=None):
+        """
+        Reserve a new namespace prefix, rejecting overlaps with existing ones.
+        """
+
+    def activate_namespace(namespace_id):
+        """
+        Mark a namespace active (payment cleared / manual activation).
+        """
+
+    def freeze_namespace(namespace_id):
+        """
+        Mark a namespace frozen (billing lapsed): reserved but not enforced.
+        """
+
+    def attach_namespace_subscription(namespace_id, subscription_id):
+        """
+        Link a namespace to its dedicated add-on Stripe subscription.
+        """
+
+    def get_namespace_by_subscription(subscription_id):
+        """
+        Return the namespace funded by the given Stripe subscription, or None.
+        """
+
+    def delete_namespace(namespace_id):
+        """
+        Delete a namespace and all of its grants.
+        """
+
+    def get_namespace_grant(grant_id):
+        """
+        Return the namespace grant for the given id, or None.
+        """
+
+    def add_namespace_grant(namespace_id, organization_id, *, is_owner=False):
+        """
+        Grant an organization a claim on a namespace.
+        """
+
+    def delete_namespace_grant(grant_id):
+        """
+        Delete a namespace grant, refusing to strand a namespace without an owner.
+        """
+
+    def get_organization_namespace_grants(organization_id):
+        """
+        Return all namespace grants held by the given organization.
+        """
+
+    def add_namespace_application(
+        name, organization_id, submitted_by, *, is_open=False, message=""
+    ):
+        """
+        Submit a request for an organization to reserve a namespace.
+        """
+
+    def get_namespace_application(namespace_application_id):
+        """
+        Return the namespace application for the given id, or None.
+        """
+
+    def get_namespace_applications(*, status=None):
+        """
+        Return namespace applications, optionally filtered by status.
+        """
+
+    def get_organization_namespace_applications(organization_id):
+        """
+        Return all namespace applications submitted for the given organization.
+        """
+
+    def approve_namespace_application(
+        namespace_application_id, request, *, is_manual=False
+    ):
+        """
+        Approve a namespace application, creating the namespace + owner grant.
+        """
+
+    def decline_namespace_application(namespace_application_id, request):
+        """
+        Decline a namespace application and notify the submitter.
+        """
+
     def record_tos_engagement(
         organization_id,
         revision,

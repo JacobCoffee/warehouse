@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from warehouse.macaroons.models import Macaroon
     from warehouse.oidc.models import PendingOIDCPublisher
     from warehouse.organizations.models import (
+        NamespaceApplication,
         Organization,
         OrganizationApplication,
         OrganizationInvitation,
@@ -137,6 +138,11 @@ class User(SitemapMixin, HasObservers, HasObservations, HasEvents, db.Model):
     organization_applications: Mapped[list[OrganizationApplication]] = orm.relationship(
         back_populates="submitted_by",
         cascade="all, delete-orphan",
+    )
+    namespace_applications: Mapped[list[NamespaceApplication]] = orm.relationship(
+        back_populates="submitted_by",
+        viewonly=True,
+        order_by="NamespaceApplication.submitted.desc()",
     )
 
     organizations: Mapped[list[Organization]] = orm.relationship(
