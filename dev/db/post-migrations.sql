@@ -142,3 +142,100 @@ UPDATE filtered_index_policies SET
   admin_disabled = True,
   admin_disabled_reason = 'Reported for distributing a misleading version blocklist; under PyPI review.'
   WHERE public_id = 'fivpypablock0001';
+
+--- PEP 752 namespaces seed: approve di-labs as a Company org with a matrix of
+--- namespace applications (approved/submitted/declined x open/restricted) and
+--- billing (paid -> active, awaiting payment -> pending_billing).
+--- normalized_name on organizations is trigger-maintained; on namespaces and
+--- namespace_applications it is a generated column - never insert it.
+INSERT INTO public.organizations (id, name, display_name, orgtype, link_url, description, is_active, created)
+  VALUES ('d1100000-0000-4000-8000-000000000001', 'di-labs', 'Labratories of di', 'Company', 'https://di.codes/labs', 'We''re doing something over here.', true, '2025-04-02 09:00:00');
+UPDATE public.organization_applications SET status='approved', organization_id='d1100000-0000-4000-8000-000000000001', updated='2025-04-02 09:00:00' WHERE id='90f2c700-b53f-4f98-8756-ebc3b8e907b9';
+INSERT INTO public.organization_roles (role_name, user_id, organization_id)
+  VALUES ('Owner', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'd1100000-0000-4000-8000-000000000001');
+
+--- Billing scaffolding for di-labs: a namespace add-on product/price and a
+--- Stripe customer. Each billed namespace gets its own subscription (an add-on
+--- on this customer, separate from any seat subscription).
+INSERT INTO public.stripe_subscription_products (id, product_id, product_name, description)
+  VALUES ('d1100000-0000-4000-8000-000000000010', 'prod_dilabs_namespace', 'Namespace reservation', 'PEP 752 namespace reservation add-on.');
+INSERT INTO public.stripe_subscription_prices (id, price_id, currency, subscription_product_id, unit_amount, recurring)
+  VALUES ('d1100000-0000-4000-8000-000000000011', 'price_dilabs_namespace', 'usd', 'd1100000-0000-4000-8000-000000000010', 900, 'month');
+INSERT INTO public.stripe_customers (id, customer_id, billing_email)
+  VALUES ('d1100000-0000-4000-8000-000000000012', 'cus_dilabs', 'billing@di.codes');
+INSERT INTO public.organization_stripe_customers (organization_id, stripe_customer_id)
+  VALUES ('d1100000-0000-4000-8000-000000000001', 'd1100000-0000-4000-8000-000000000012');
+
+--- Namespace applications matrix (submitted_by di) ---
+--- approved + restricted, paid -> namespace active
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000020', 'dicore', false, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'approved', '');
+--- approved + open, paid -> namespace active
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000030', 'dicloud', true, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'approved', '');
+--- approved + restricted, awaiting payment -> namespace pending_billing
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000040', 'diplugin', false, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'approved', '');
+--- submitted + restricted (pending review)
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000050', 'diutil', false, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'submitted', '');
+--- submitted + open (pending review)
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000060', 'diwidget', true, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'submitted', '');
+--- declined + restricted
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000070', 'dilegacy', false, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'declined', 'Too close to an existing trademark.');
+
+--- Reserved namespaces for the approved applications + owner grants to di-labs ---
+INSERT INTO public.namespaces (id, name, is_open, is_manual, status)
+  VALUES ('d1100000-0000-4000-8000-000000000021', 'dicore', false, false, 'active');
+INSERT INTO public.namespaces (id, name, is_open, is_manual, status)
+  VALUES ('d1100000-0000-4000-8000-000000000031', 'dicloud', true, false, 'active');
+INSERT INTO public.namespaces (id, name, is_open, is_manual, status)
+  VALUES ('d1100000-0000-4000-8000-000000000041', 'diplugin', false, false, 'pending_billing');
+INSERT INTO public.namespace_grants (namespace_id, organization_id, is_owner) VALUES
+  ('d1100000-0000-4000-8000-000000000021', 'd1100000-0000-4000-8000-000000000001', true),
+  ('d1100000-0000-4000-8000-000000000031', 'd1100000-0000-4000-8000-000000000001', true),
+  ('d1100000-0000-4000-8000-000000000041', 'd1100000-0000-4000-8000-000000000001', true);
+
+--- Add-on subscriptions for the two paid (active) namespaces ---
+INSERT INTO public.stripe_subscriptions (id, stripe_customer_id, subscription_id, subscription_price_id, status) VALUES
+  ('d1100000-0000-4000-8000-000000000022', 'd1100000-0000-4000-8000-000000000012', 'sub_dilabs_dicore', 'd1100000-0000-4000-8000-000000000011', 'active'),
+  ('d1100000-0000-4000-8000-000000000032', 'd1100000-0000-4000-8000-000000000012', 'sub_dilabs_dicloud', 'd1100000-0000-4000-8000-000000000011', 'active');
+INSERT INTO public.stripe_subscription_items (subscription_item_id, subscription_id, subscription_price_id, quantity) VALUES
+  ('si_dilabs_dicore', 'd1100000-0000-4000-8000-000000000022', 'd1100000-0000-4000-8000-000000000011', 1),
+  ('si_dilabs_dicloud', 'd1100000-0000-4000-8000-000000000032', 'd1100000-0000-4000-8000-000000000011', 1);
+INSERT INTO public.namespace_stripe_subscriptions (namespace_id, subscription_id) VALUES
+  ('d1100000-0000-4000-8000-000000000021', 'd1100000-0000-4000-8000-000000000022'),
+  ('d1100000-0000-4000-8000-000000000031', 'd1100000-0000-4000-8000-000000000032');
+
+--- A pending 'cloudshell' request with many pre-existing covered projects to
+--- exercise the authorized/unauthorized split on the request + namespace views.
+--- Most cloudshell-* projects are grandfathered (no di-labs ownership ->
+--- UNAUTHORIZED); two are owned by di-labs (-> authorized). name-only INSERTs:
+--- normalized_name and sitemap_bucket are trigger-maintained.
+INSERT INTO public.namespace_applications (id, name, is_open, organization_id, submitted_by_id, status, message)
+  VALUES ('d1100000-0000-4000-8000-000000000080', 'cloudshell', false, 'd1100000-0000-4000-8000-000000000001', 'f90a82e1-1a1a-45cd-a1ca-53a033d0f867', 'submitted', '');
+INSERT INTO public.projects (name) VALUES
+  ('cloudshell'),
+  ('cloudshell-aws'),
+  ('cloudshell-gcp'),
+  ('cloudshell-azure'),
+  ('cloudshell-cli'),
+  ('cloudshell-sdk'),
+  ('cloudshell-core'),
+  ('cloudshell-utils'),
+  ('cloudshell-api'),
+  ('cloudshell-plugin'),
+  ('cloudshell-tools'),
+  ('cloudshell-agent'),
+  ('cloudshell-proxy'),
+  ('cloudshell-config'),
+  ('cloudshell-runtime');
+--- Two cloudshell-* projects already owned by di-labs -> would be AUTHORIZED.
+INSERT INTO public.projects (id, name) VALUES
+  ('d1100000-0000-4000-8000-000000000081', 'cloudshell-di'),
+  ('d1100000-0000-4000-8000-000000000082', 'cloudshell-internal');
+INSERT INTO public.organization_projects (organization_id, project_id) VALUES
+  ('d1100000-0000-4000-8000-000000000001', 'd1100000-0000-4000-8000-000000000081'),
+  ('d1100000-0000-4000-8000-000000000001', 'd1100000-0000-4000-8000-000000000082');
