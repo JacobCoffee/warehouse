@@ -24,7 +24,14 @@ class TestMockBillingViews:
         view = billing.MockBillingViews(organization, db_request)
         result = view.mock_checkout_session()
 
-        assert result == {"organization": organization}
+        assert result == {"organization": organization, "namespace_id": None}
+
+    def test_mock_checkout_session_namespace(self, db_request, organization):
+        db_request.params = {"namespace_id": "ns-123"}
+        view = billing.MockBillingViews(organization, db_request)
+        result = view.mock_checkout_session()
+
+        assert result == {"organization": organization, "namespace_id": "ns-123"}
 
     @pytest.mark.usefixtures("_enable_organizations")
     def test_mock_portal_session(self, db_request, organization):
@@ -53,3 +60,18 @@ class TestMockBillingViews:
 
         assert isinstance(result, HTTPSeeOther)
         assert result.headers["Location"] == "/manage/organizations/"
+
+    def test_mock_trigger_checkout_session_completed_namespace(
+        self, db_request, organization, mocker
+    ):
+        db_request.params = {"namespace_id": "ns-123"}
+        db_request.route_path = lambda *a, **kw: "/manage/organizations/"
+        handle = mocker.patch.object(billing, "handle_billing_webhook_event")
+
+        view = billing.MockBillingViews(organization, db_request)
+        result = view.mock_trigger_checkout_session_completed()
+
+        # The namespace id is threaded into the webhook event metadata.
+        event = handle.call_args.args[1]
+        assert event["data"]["object"]["metadata"]["namespace_id"] == "ns-123"
+        assert isinstance(result, HTTPSeeOther)

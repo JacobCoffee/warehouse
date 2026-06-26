@@ -25,6 +25,8 @@ from warehouse.packaging.models import (
 
 from ...common.db.oidc import GitHubPublisherFactory
 from ...common.db.organizations import (
+    NamespaceFactory as DBNamespaceFactory,
+    NamespaceGrantFactory as DBNamespaceGrantFactory,
     OrganizationFactory as DBOrganizationFactory,
     OrganizationProjectFactory as DBOrganizationProjectFactory,
     OrganizationRoleFactory as DBOrganizationRoleFactory,
@@ -127,6 +129,37 @@ class TestProject:
         assert db_request.route_url.calls == [
             pretend.call("legacy.docs", project=project.name)
         ]
+
+    def test_namespace_none_when_unreserved(self, db_session):
+        project = DBProjectFactory.create(name="aws-sdk-s3")
+        assert project.namespace is None
+        assert project.namespace_authorized is None
+
+    def test_namespace_authorized_when_owned_by_granting_org(self, db_session):
+        project = DBProjectFactory.create(name="aws-sdk-s3")
+        namespace = DBNamespaceFactory.create(name="aws-sdk")
+        organization = DBOrganizationFactory.create()
+        DBNamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        DBOrganizationProjectFactory.create(organization=organization, project=project)
+
+        assert project.namespace == namespace
+        assert project.namespace_authorized is True
+
+    def test_namespace_unauthorized_when_not_owned_by_granting_org(self, db_session):
+        project = DBProjectFactory.create(name="aws-sdk-s3")
+        namespace = DBNamespaceFactory.create(name="aws-sdk")
+        granting_org = DBOrganizationFactory.create()
+        DBNamespaceGrantFactory.create(
+            namespace=namespace, organization=granting_org, is_owner=True
+        )
+        # Project owned by a different org (e.g. created under an open namespace).
+        other_org = DBOrganizationFactory.create()
+        DBOrganizationProjectFactory.create(organization=other_org, project=project)
+
+        assert project.namespace == namespace
+        assert project.namespace_authorized is False
 
     def test_acl(self, db_session):
         project = DBProjectFactory.create()

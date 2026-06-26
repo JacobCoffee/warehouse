@@ -12,6 +12,7 @@ from warehouse.oidc.forms import github
 from warehouse.packaging.interfaces import (
     ProjectNameUnavailableExistingError,
     ProjectNameUnavailableInvalidError,
+    ProjectNameUnavailableNamespaceError,
     ProjectNameUnavailableProhibitedError,
     ProjectNameUnavailableSimilarError,
     ProjectNameUnavailableStdlibError,
@@ -129,6 +130,46 @@ class TestPendingGitHubPublisherForm:
         field = pretend.stub(data="some-project")
         with pytest.raises(wtforms.validators.ValidationError):
             form.validate_project_name(field)
+
+    @pytest.mark.parametrize(
+        ("reserving_org", "expected"),
+        [
+            ("amazon", "This project name is reserved by the amazon "),
+            (None, "This project name is reserved by an organization's namespace."),
+        ],
+    )
+    def test_validate_project_name_namespace_reserved(
+        self, reserving_org, expected, pyramid_config
+    ):
+        def check_namespace(name):
+            raise ProjectNameUnavailableNamespaceError(
+                reserved_prefix="some", reserving_organization_name=reserving_org
+            )
+
+        form = github.PendingGitHubPublisherForm(
+            api_token="fake-token",
+            route_url=pretend.call_recorder(lambda *args, **kwargs: ""),
+            check_project_name=lambda name: None,
+            check_namespace=check_namespace,
+            user=pretend.stub(),
+        )
+
+        field = pretend.stub(data="some-project")
+        with pytest.raises(wtforms.validators.ValidationError) as exc:
+            form.validate_project_name(field)
+        assert str(exc.value).startswith(expected)
+
+    def test_validate_project_name_namespace_ok(self, pyramid_config):
+        form = github.PendingGitHubPublisherForm(
+            api_token="fake-token",
+            route_url=pretend.call_recorder(lambda *args, **kwargs: ""),
+            check_project_name=lambda name: None,
+            check_namespace=lambda name: None,
+            user=pretend.stub(),
+        )
+
+        # A wired namespace check that passes does not block validation.
+        form.validate_project_name(pretend.stub(data="some-project"))
 
 
 class TestGitHubPublisherForm:

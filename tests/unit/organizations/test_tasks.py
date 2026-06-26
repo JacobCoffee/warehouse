@@ -5,6 +5,8 @@ import datetime
 from warehouse.accounts.interfaces import ITokenService, TokenExpired
 from warehouse.events.tags import EventTag
 from warehouse.organizations.models import (
+    Namespace,
+    NamespaceStatus,
     OrganizationApplication,
     OrganizationApplicationStatus,
     OrganizationInvitationStatus,
@@ -12,6 +14,9 @@ from warehouse.organizations.models import (
 )
 from warehouse.organizations.tasks import (
     delete_declined_organization_applications,
+    release_frozen_namespaces,
+    release_unpaid_namespaces,
+    send_namespace_billing_reminders,
     update_organization_invitation_status,
     update_organziation_subscription_usage_record,
 )
@@ -19,6 +24,8 @@ from warehouse.subscriptions.interfaces import IBillingService
 from warehouse.subscriptions.models import StripeSubscriptionStatus
 
 from ...common.db.organizations import (
+    NamespaceFactory,
+    NamespaceGrantFactory,
     OrganizationApplicationFactory,
     OrganizationFactory,
     OrganizationInvitationFactory,
@@ -217,3 +224,113 @@ class TestUpdateOrganizationSubscriptionUsage:
         update_organziation_subscription_usage_record(db_request)
 
         find_service.assert_called_once_with(IBillingService, context=None)
+
+
+def _namespace_owned_by(organization=None):
+    """Reserve a namespace granted to a (newly created) organization with one
+    owner; returns (namespace, organization, owner)."""
+    organization = organization or OrganizationFactory.create()
+    owner = UserFactory.create()
+    OrganizationRoleFactory.create(
+        organization=organization, user=owner, role_name=OrganizationRoleType.Owner
+    )
+    namespace = NamespaceFactory.create(name="dicore")
+    NamespaceGrantFactory.create(
+        namespace=namespace, organization=organization, is_owner=True
+    )
+    return namespace, organization, owner
+
+
+class TestSendNamespaceBillingReminders:
+    def test_reminds_owners_of_pending_billing_namespaces(self, db_request, mocker):
+        send_email = mocker.patch(
+            "warehouse.organizations.tasks.send_namespace_billing_reminder_email"
+        )
+        namespace, organization, owner = _namespace_owned_by()
+        namespace.status = NamespaceStatus.PendingBilling
+        # An active namespace must not be reminded.
+        NamespaceGrantFactory.create(
+            namespace=NamespaceFactory.create(
+                name="diother", status=NamespaceStatus.Active
+            ),
+            organization=organization,
+        )
+
+        send_namespace_billing_reminders(db_request)
+
+        send_email.assert_called_once_with(
+            db_request,
+            owner,
+            organization_name=organization.name,
+            namespace=namespace.normalized_name,
+        )
+
+
+class TestReleaseUnpaidNamespaces:
+    def test_releases_unpaid_after_grace(self, db_request, mocker):
+        send_email = mocker.patch(
+            "warehouse.organizations.tasks.send_namespace_released_email"
+        )
+        namespace, organization, owner = _namespace_owned_by()
+        namespace.status = NamespaceStatus.PendingBilling
+        namespace.status_changed = datetime.datetime.now() - datetime.timedelta(days=31)
+        released_name = namespace.normalized_name
+
+        release_unpaid_namespaces(db_request)
+
+        assert db_request.db.query(Namespace).count() == 0
+        send_email.assert_called_once_with(
+            db_request,
+            owner,
+            organization_name=organization.name,
+            namespace=released_name,
+            reason="unpaid",
+        )
+
+    def test_keeps_recent_pending_billing(self, db_request, mocker):
+        send_email = mocker.patch(
+            "warehouse.organizations.tasks.send_namespace_released_email"
+        )
+        namespace, _organization, _owner = _namespace_owned_by()
+        namespace.status = NamespaceStatus.PendingBilling
+        namespace.status_changed = datetime.datetime.now()
+
+        release_unpaid_namespaces(db_request)
+
+        assert db_request.db.query(Namespace).count() == 1
+        send_email.assert_not_called()
+
+
+class TestReleaseFrozenNamespaces:
+    def test_releases_frozen_after_grace(self, db_request, mocker):
+        send_email = mocker.patch(
+            "warehouse.organizations.tasks.send_namespace_released_email"
+        )
+        namespace, organization, owner = _namespace_owned_by()
+        namespace.status = NamespaceStatus.Frozen
+        namespace.status_changed = datetime.datetime.now() - datetime.timedelta(days=91)
+        released_name = namespace.normalized_name
+
+        release_frozen_namespaces(db_request)
+
+        assert db_request.db.query(Namespace).count() == 0
+        send_email.assert_called_once_with(
+            db_request,
+            owner,
+            organization_name=organization.name,
+            namespace=released_name,
+            reason="lapsed",
+        )
+
+    def test_keeps_recently_frozen(self, db_request, mocker):
+        send_email = mocker.patch(
+            "warehouse.organizations.tasks.send_namespace_released_email"
+        )
+        namespace, _organization, _owner = _namespace_owned_by()
+        namespace.status = NamespaceStatus.Frozen
+        namespace.status_changed = datetime.datetime.now()
+
+        release_frozen_namespaces(db_request)
+
+        assert db_request.db.query(Namespace).count() == 1
+        send_email.assert_not_called()

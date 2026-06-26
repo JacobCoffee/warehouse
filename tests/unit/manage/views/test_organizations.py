@@ -16,6 +16,9 @@ from webob.multidict import MultiDict
 from tests.common.db.accounts import EmailFactory, UserFactory
 from tests.common.db.oidc import PendingGitHubPublisherFactory
 from tests.common.db.organizations import (
+    NamespaceApplicationFactory,
+    NamespaceFactory,
+    NamespaceGrantFactory,
     OrganizationApplicationFactory,
     OrganizationApplicationObservationFactory,
     OrganizationEventFactory,
@@ -42,6 +45,7 @@ from warehouse.manage.views import organizations as org_views, view_helpers
 from warehouse.oidc.models import PendingGitHubPublisher
 from warehouse.organizations import IOrganizationService
 from warehouse.organizations.models import (
+    NamespaceStatus,
     Organization,
     OrganizationApplicationStatus,
     OrganizationInvitation,
@@ -1313,6 +1317,36 @@ class TestManageOrganizationSettings:
         ]
         assert db_request.route_path.calls == [pretend.call("manage.organizations")]
 
+    def test_delete_organization_cancels_namespace_subscriptions(
+        self, db_request, pyramid_user, organization_service, user_service, mocker
+    ):
+        organization = OrganizationFactory.create()
+        namespace = NamespaceFactory.create(name="dicore")
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        # A delegated (non-owner) grant must be skipped.
+        NamespaceGrantFactory.create(
+            namespace=NamespaceFactory.create(name="diother"),
+            organization=organization,
+            is_owner=False,
+        )
+        db_request.POST = {"confirm_organization_name": organization.name}
+        db_request.route_path = lambda *a, **kw: "/manage/organizations/"
+        mocker.patch.object(user_service, "get_admin_user", return_value=None)
+        mocker.patch.object(org_views, "send_organization_deleted_email")
+        mocker.patch.object(
+            org_views, "organization_owners", return_value=[pyramid_user]
+        )
+        mocker.patch.object(organization_service, "delete_organization")
+        cancel = mocker.patch.object(org_views, "cancel_namespace_subscription")
+
+        view = org_views.ManageOrganizationSettingsViews(organization, db_request)
+        view.delete_organization()
+
+        cancel.assert_called_once()
+        assert cancel.call_args.args[2] == namespace
+
 
 class TestManageOrganizationBillingViews:
     @pytest.fixture
@@ -1340,6 +1374,12 @@ class TestManageOrganizationBillingViews:
     @pytest.fixture
     def subscription_price(self):
         return StripeSubscriptionPriceFactory.create()
+
+    @pytest.fixture
+    def namespace_price(self):
+        return StripeSubscriptionPriceFactory.create(
+            subscription_product__product_name="Namespace reservation"
+        )
 
     def test_customer_id(
         self,
@@ -1570,6 +1610,126 @@ class TestManageOrganizationBillingViews:
         ]
         assert isinstance(result, HTTPSeeOther)
         assert result.headers["Location"] == "mock-session-url"
+
+    def test_billing(
+        self, db_request, billing_service, subscription_service, organization
+    ):
+        namespace = NamespaceFactory.create(
+            name="dicore", status=NamespaceStatus.PendingBilling
+        )
+        grant = NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+
+        view = org_views.ManageOrganizationBillingViews(organization, db_request)
+        result = view.billing()
+
+        assert result == {
+            "organization": organization,
+            "namespace_grants": [grant],
+        }
+
+    def test_activate_namespace_local_mock(
+        self,
+        db_request,
+        billing_service,
+        subscription_service,
+        organization,
+        namespace_price,
+        mocker,
+    ):
+        namespace = NamespaceFactory.create(
+            name="dicore", status=NamespaceStatus.PendingBilling
+        )
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        db_request.POST = {"namespace_id": str(namespace.id)}
+        db_request.route_path = lambda *a, **kw: (
+            f"/mock?namespace_id={kw['_query']['namespace_id']}"
+            if "_query" in kw
+            else "/manage/organizations/"
+        )
+        create_checkout_session = mocker.patch.object(
+            billing_service, "create_checkout_session", return_value={"url": "stub"}
+        )
+
+        view = org_views.ManageOrganizationBillingViews(organization, db_request)
+        result = view.activate_namespace()
+
+        create_checkout_session.assert_called_once_with(
+            customer_id=view.customer_id,
+            price_ids=[namespace_price.price_id],
+            success_url=view.return_url,
+            cancel_url=view.return_url,
+            extra_metadata={"namespace_id": str(namespace.id)},
+        )
+        assert isinstance(result, HTTPSeeOther)
+        # Mock billing UI carries the namespace through the checkout.
+        assert f"namespace_id={namespace.id}" in result.headers["Location"]
+
+    def test_activate_namespace(
+        self,
+        db_request,
+        subscription_service,
+        organization,
+        namespace_price,
+        mocker,
+    ):
+        namespace = NamespaceFactory.create(
+            name="dicore", status=NamespaceStatus.PendingBilling
+        )
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        db_request.POST = {"namespace_id": str(namespace.id)}
+        db_request.route_path = lambda *a, **kw: "/manage/organizations/"
+
+        # Non-mock billing service: redirect straight to the checkout URL.
+        billing_service = mocker.Mock()
+        billing_service.create_checkout_session.return_value = {"url": "session-url"}
+        billing_service.sync_product.return_value = None
+        billing_service.sync_price.return_value = None
+
+        view = org_views.ManageOrganizationBillingViews(organization, db_request)
+        view.billing_service = billing_service
+        result = view.activate_namespace()
+
+        # The namespace add-on price (not the seat price) funds the checkout.
+        assert billing_service.create_checkout_session.call_args.kwargs[
+            "price_ids"
+        ] == [namespace_price.price_id]
+        assert isinstance(result, HTTPSeeOther)
+        assert result.headers["Location"] == "session-url"
+
+    def test_activate_namespace_unknown(
+        self, db_request, billing_service, subscription_service, organization
+    ):
+        db_request.POST = {"namespace_id": str(uuid.uuid4())}
+        view = org_views.ManageOrganizationBillingViews(organization, db_request)
+        with pytest.raises(HTTPNotFound):
+            view.activate_namespace()
+
+    def test_activate_namespace_not_pending(
+        self, db_request, billing_service, subscription_service, organization
+    ):
+        namespace = NamespaceFactory.create(status=NamespaceStatus.Active)
+        NamespaceGrantFactory.create(namespace=namespace, organization=organization)
+        db_request.POST = {"namespace_id": str(namespace.id)}
+        view = org_views.ManageOrganizationBillingViews(organization, db_request)
+        with pytest.raises(HTTPNotFound):
+            view.activate_namespace()
+
+    def test_activate_namespace_not_granted(
+        self, db_request, billing_service, subscription_service, organization
+    ):
+        # Pending billing, but a different organization holds the grant.
+        namespace = NamespaceFactory.create(status=NamespaceStatus.PendingBilling)
+        NamespaceGrantFactory.create(namespace=namespace)
+        db_request.POST = {"namespace_id": str(namespace.id)}
+        view = org_views.ManageOrganizationBillingViews(organization, db_request)
+        with pytest.raises(HTTPNotFound):
+            view.activate_namespace()
 
     @pytest.mark.usefixtures("_enable_organizations")
     def test_manage_subscription(
@@ -2134,6 +2294,27 @@ class TestManageOrganizationProjects:
             )
         ]
         assert len(organization.projects) == 1
+
+    def test_namespace_check(
+        self, db_request, pyramid_user, organization_service, project_service
+    ):
+        organization = OrganizationFactory.create()
+        own_namespace = NamespaceFactory.create(name="aws-sdk")
+        NamespaceGrantFactory.create(
+            namespace=own_namespace, organization=organization, is_owner=True
+        )
+        other_namespace = NamespaceFactory.create(name="boto")
+        other_org = OrganizationFactory.create(name="amazon")
+        NamespaceGrantFactory.create(
+            namespace=other_namespace, organization=other_org, is_owner=True
+        )
+
+        view = org_views.ManageOrganizationProjectsViews(organization, db_request)
+
+        # The organization may create under its own namespace...
+        assert view._namespace_check("aws-sdk-thing") is None
+        # ...but not under another organization's restricted namespace.
+        assert view._namespace_check("boto-thing") is not None
 
 
 class TestManageOrganizationRoles:
@@ -3882,3 +4063,113 @@ class TestManageOrganizationPublishingViews:
         assert (
             pending_publisher_1.repository_name != pending_publisher_2.repository_name
         )
+
+
+class TestManageOrganizationNamespacesViews:
+    def test_default_response(self, db_request, pyramid_user, organization_service):
+        db_request.POST = MultiDict()
+        organization = OrganizationFactory.create()
+        namespace = NamespaceFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        application = NamespaceApplicationFactory.create(organization=organization)
+
+        view = org_views.ManageOrganizationNamespacesViews(organization, db_request)
+        result = view.manage_organization_namespaces()
+
+        assert result["organization"] == organization
+        assert len(result["namespace_grants"]) == 1
+        assert result["namespace_applications"] == [application]
+        assert "request_namespace_form" in result
+
+    def test_request_namespace_success(
+        self, db_request, pyramid_user, organization_service, mocker
+    ):
+        send_email = mocker.patch.object(
+            org_views, "send_namespace_request_submitted_email"
+        )
+        organization = OrganizationFactory.create()
+        db_request.POST = MultiDict({"name": "litestar", "message": "please"})
+
+        view = org_views.ManageOrganizationNamespacesViews(organization, db_request)
+        result = view.request_namespace()
+
+        assert isinstance(result, HTTPSeeOther)
+        applications = organization_service.get_organization_namespace_applications(
+            organization.id
+        )
+        assert len(applications) == 1
+        assert applications[0].normalized_name == "litestar"
+        assert applications[0].message == "please"
+        send_email.assert_called_once_with(
+            db_request,
+            db_request.user,
+            organization_name=organization.name,
+            namespace="litestar",
+        )
+
+    def test_request_namespace_invalid(
+        self, db_request, pyramid_user, organization_service
+    ):
+        organization = OrganizationFactory.create()
+        db_request.POST = MultiDict({"name": "@invalid"})
+
+        view = org_views.ManageOrganizationNamespacesViews(organization, db_request)
+        result = view.request_namespace()
+
+        assert result["request_namespace_form"].name.errors
+
+
+class TestManageOrganizationNamespace:
+    def test_missing_namespace_404(
+        self, db_request, pyramid_user, organization_service
+    ):
+        organization = OrganizationFactory.create()
+        db_request.matchdict = {"namespace_id": str(uuid.uuid4())}
+
+        with pytest.raises(HTTPNotFound):
+            org_views.manage_organization_namespace(organization, db_request)
+
+    def test_not_owned_404(self, db_request, pyramid_user, organization_service):
+        organization = OrganizationFactory.create()
+        namespace = NamespaceFactory.create()  # no grant for this organization
+        db_request.matchdict = {"namespace_id": str(namespace.id)}
+
+        with pytest.raises(HTTPNotFound):
+            org_views.manage_organization_namespace(organization, db_request)
+
+    def test_bad_page(self, db_request, pyramid_user, organization_service):
+        organization = OrganizationFactory.create()
+        namespace = NamespaceFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        db_request.matchdict = {"namespace_id": str(namespace.id)}
+        db_request.GET["page"] = "notanint"
+
+        with pytest.raises(HTTPBadRequest):
+            org_views.manage_organization_namespace(organization, db_request)
+
+    def test_success(self, db_request, pyramid_user, organization_service):
+        organization = OrganizationFactory.create()
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        authorized = ProjectFactory.create(name="aws-sdk-s3")
+        OrganizationProjectFactory.create(organization=organization, project=authorized)
+        ProjectFactory.create(name="aws-sdk-legacy")  # covered, unauthorized
+        ProjectFactory.create(name="boto3")  # not covered
+        db_request.matchdict = {"namespace_id": str(namespace.id)}
+
+        result = org_views.manage_organization_namespace(organization, db_request)
+
+        assert result["namespace"] == namespace
+        assert {p.name for p in result["projects"].items} == {
+            "aws-sdk-s3",
+            "aws-sdk-legacy",
+        }
+        assert authorized.id in result["authorized_project_ids"]
+        assert result["authorized_count"] == 1
+        assert result["unauthorized_count"] == 1

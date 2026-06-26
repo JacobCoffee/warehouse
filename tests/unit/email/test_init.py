@@ -6670,3 +6670,137 @@ class TestAccountAssociationRemovedEmail:
         # Email should not be sent for unverified email
         assert pyramid_request.task.calls == []
         assert send_email.delay.calls == []
+
+
+class TestSendNamespaceRequestEmails:
+    def _user(self, mocker):
+        user = mocker.Mock(
+            id="id",
+            username="username",
+            email="email@example.com",
+            primary_email=mocker.Mock(email="email@example.com", verified=True),
+        )
+        # ``name`` is a reserved Mock kwarg; set it as an attribute explicitly.
+        user.name = ""
+        return user
+
+    def _wire(self, pyramid_request, pyramid_config, mocker, template_name):
+        for part in ("subject.txt", "body.txt", "body.html"):
+            renderer = pyramid_config.testing_add_renderer(
+                f"email/{template_name}/{part}"
+            )
+            renderer.string_response = "x"
+        send_email = mocker.Mock()
+        pyramid_request.task = mocker.Mock(return_value=send_email)
+        mocker.patch.object(email, "send_email", send_email)
+        pyramid_request.db = mocker.Mock()
+        pyramid_request.registry.settings = {"mail.sender": "noreply@example.com"}
+        return send_email
+
+    def test_submitted(self, pyramid_request, pyramid_config, mocker):
+        user = self._user(mocker)
+        send_email = self._wire(
+            pyramid_request, pyramid_config, mocker, "namespace-request-submitted"
+        )
+        pyramid_request.user = user
+
+        result = email.send_namespace_request_submitted_email(
+            pyramid_request, user, organization_name="example", namespace="litestar"
+        )
+
+        assert result == {"organization_name": "example", "namespace": "litestar"}
+        assert send_email.delay.called
+
+    def test_approved(self, pyramid_request, pyramid_config, mocker):
+        user = self._user(mocker)
+        send_email = self._wire(
+            pyramid_request, pyramid_config, mocker, "namespace-request-approved"
+        )
+        pyramid_request.user = user
+
+        result = email.send_namespace_request_approved_email(
+            pyramid_request,
+            user,
+            organization_name="example",
+            namespace="litestar",
+            message="welcome",
+        )
+
+        assert result == {
+            "organization_name": "example",
+            "namespace": "litestar",
+            "message": "welcome",
+        }
+        assert send_email.delay.called
+
+    def test_declined(self, pyramid_request, pyramid_config, mocker):
+        user = self._user(mocker)
+        send_email = self._wire(
+            pyramid_request, pyramid_config, mocker, "namespace-request-declined"
+        )
+        pyramid_request.user = user
+
+        result = email.send_namespace_request_declined_email(
+            pyramid_request,
+            user,
+            organization_name="example",
+            namespace="litestar",
+            message="no",
+        )
+
+        assert result == {
+            "organization_name": "example",
+            "namespace": "litestar",
+            "message": "no",
+        }
+        assert send_email.delay.called
+
+    def test_billing_reminder(self, pyramid_request, pyramid_config, mocker):
+        user = self._user(mocker)
+        send_email = self._wire(
+            pyramid_request, pyramid_config, mocker, "namespace-billing-reminder"
+        )
+        pyramid_request.user = user
+
+        result = email.send_namespace_billing_reminder_email(
+            pyramid_request, user, organization_name="example", namespace="litestar"
+        )
+
+        assert result == {"organization_name": "example", "namespace": "litestar"}
+        assert send_email.delay.called
+
+    def test_frozen(self, pyramid_request, pyramid_config, mocker):
+        user = self._user(mocker)
+        send_email = self._wire(
+            pyramid_request, pyramid_config, mocker, "namespace-frozen"
+        )
+        pyramid_request.user = user
+
+        result = email.send_namespace_frozen_email(
+            pyramid_request, user, organization_name="example", namespace="litestar"
+        )
+
+        assert result == {"organization_name": "example", "namespace": "litestar"}
+        assert send_email.delay.called
+
+    def test_released(self, pyramid_request, pyramid_config, mocker):
+        user = self._user(mocker)
+        send_email = self._wire(
+            pyramid_request, pyramid_config, mocker, "namespace-released"
+        )
+        pyramid_request.user = user
+
+        result = email.send_namespace_released_email(
+            pyramid_request,
+            user,
+            organization_name="example",
+            namespace="litestar",
+            reason="unpaid",
+        )
+
+        assert result == {
+            "organization_name": "example",
+            "namespace": "litestar",
+            "reason": "unpaid",
+        }
+        assert send_email.delay.called

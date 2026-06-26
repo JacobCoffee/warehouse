@@ -22,6 +22,8 @@ from warehouse.organizations.models import (
 
 from ...common.db.accounts import UserFactory as DBUserFactory
 from ...common.db.organizations import (
+    NamespaceFactory as DBNamespaceFactory,
+    NamespaceGrantFactory as DBNamespaceGrantFactory,
     OrganizationApplicationFactory as DBOrganizationApplicationFactory,
     OrganizationFactory as DBOrganizationFactory,
     OrganizationManualActivationFactory as DBOrganizationManualActivationFactory,
@@ -897,3 +899,41 @@ class TestOrganizationOIDCIssuer:
         # Test the relationship
         assert issuer.created_by == admin_user
         assert issuer.created_by_id == admin_user.id
+
+
+class TestNamespace:
+    def test_repr(self, db_session):
+        namespace = DBNamespaceFactory.create(name="foo")
+        assert isinstance(repr(namespace), str)
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("foo", "foo"),
+            ("Foo", "foo"),
+            ("Foo.Bar_Baz", "foo-bar-baz"),
+            ("aws--sdk", "aws-sdk"),
+        ],
+    )
+    def test_normalized_name_is_generated(self, db_session, name, expected):
+        # ``normalized_name`` is a DB generated column; the model never sets it.
+        namespace = DBNamespaceFactory.create(name=name)
+        db_session.flush()
+        assert namespace.normalized_name == expected
+
+    def test_grants_relationship(self, db_session):
+        namespace = DBNamespaceFactory.create()
+        grant = DBNamespaceGrantFactory.create(namespace=namespace)
+        assert grant in namespace.grants
+
+
+class TestNamespaceGrant:
+    def test_repr(self, db_session):
+        grant = DBNamespaceGrantFactory.create()
+        assert isinstance(repr(grant), str)
+
+    def test_organization_relationship(self, db_session):
+        organization = DBOrganizationFactory.create()
+        grant = DBNamespaceGrantFactory.create(organization=organization)
+        assert grant.organization == organization
+        assert grant in organization.namespace_grants

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import types
+import uuid
 
 import pytest
 
@@ -11,6 +12,8 @@ from warehouse.events.tags import EventTag
 from warehouse.organizations import services
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
+    NamespaceApplicationStatus,
+    NamespaceStatus,
     Organization,
     OrganizationApplicationStatus,
     OrganizationInvitation,
@@ -30,6 +33,10 @@ from warehouse.organizations.models import (
 from warehouse.subscriptions.models import StripeSubscription
 
 from ...common.db.organizations import (
+    NamespaceApplicationFactory,
+    NamespaceFactory,
+    NamespaceGrantFactory,
+    NamespaceStripeSubscriptionFactory,
     OrganizationApplicationFactory,
     OrganizationFactory,
     OrganizationInvitationFactory,
@@ -552,8 +559,22 @@ class TestDatabaseOrganizationService:
             organization=organization, subscription=subscription
         )
         TeamFactory.create(organization=organization)
+        # A namespace this org owns must be released, not orphaned. A delegated
+        # (non-owner) grant on another namespace must be left in place.
+        owned_namespace = NamespaceFactory.create(name="dicore")
+        NamespaceGrantFactory.create(
+            namespace=owned_namespace, organization=organization, is_owner=True
+        )
+        delegated_namespace = NamespaceFactory.create(name="diother")
+        NamespaceGrantFactory.create(
+            namespace=delegated_namespace, organization=organization, is_owner=False
+        )
 
         organization_service.delete_organization(organization.id)
+        db_request.db.flush()
+
+        assert organization_service.get_namespace(owned_namespace.id) is None
+        assert organization_service.get_namespace(delegated_namespace.id) is not None
 
         assert not (
             db_request.db.query(OrganizationInvitation)
@@ -1055,3 +1076,298 @@ class TestDatabaseOrganizationService:
 
         organization_service.delete_team_project_role(team_project_role.id)
         assert organization_service.get_team_role(team_project_role_id) is None
+
+
+class TestNamespaceService:
+    def test_add_and_get_namespace(self, organization_service):
+        namespace = organization_service.add_namespace("aws-sdk", is_open=True)
+
+        assert namespace.normalized_name == "aws-sdk"
+        assert namespace.is_open is True
+        assert organization_service.get_namespace(namespace.id) == namespace
+        assert organization_service.get_namespace_by_name("AWS.SDK") == namespace
+
+    @pytest.mark.parametrize(
+        "conflicting",
+        [
+            "aws-sdk",  # identical
+            "aws-sdk-s3",  # candidate sits under existing
+            "aws",  # existing sits under candidate
+        ],
+    )
+    def test_add_namespace_overlap_rejected(self, organization_service, conflicting):
+        organization_service.add_namespace("aws-sdk")
+
+        with pytest.raises(services.NamespaceConflictError):
+            organization_service.add_namespace(conflicting)
+
+    def test_add_namespace_non_overlapping_allowed(self, organization_service):
+        organization_service.add_namespace("aws-sdk")
+        # ``awssdk`` is NOT covered by ``aws-sdk`` (no hyphen boundary).
+        other = organization_service.add_namespace("awssdk")
+        assert other.normalized_name == "awssdk"
+
+    @pytest.mark.parametrize(
+        ("candidate", "covered"),
+        [
+            ("aws-sdk", True),
+            ("aws-sdk-s3", True),
+            ("aws-sdk-s3-extra", True),
+            ("aws-sdkx", False),
+            ("awssdk", False),
+            ("boto3", False),
+        ],
+    )
+    def test_find_covering_namespace(self, organization_service, candidate, covered):
+        namespace = organization_service.add_namespace("aws-sdk")
+
+        result = organization_service.find_covering_namespace(candidate)
+        assert result == (namespace if covered else None)
+
+    def test_find_covering_namespace_application(self, organization_service):
+        application = NamespaceApplicationFactory.create(name="cloudshell")
+
+        assert (
+            organization_service.find_covering_namespace_application("cloudshell-di")
+            == application
+        )
+        assert organization_service.find_covering_namespace_application("boto3") is None
+
+    def test_find_covering_namespace_application_only_pending(
+        self, organization_service
+    ):
+        # Decided (approved/declined) applications must not be surfaced.
+        NamespaceApplicationFactory.create(
+            name="cloudshell", status=NamespaceApplicationStatus.Declined
+        )
+
+        assert (
+            organization_service.find_covering_namespace_application("cloudshell-di")
+            is None
+        )
+
+    def test_namespace_coverage_counts(self, organization_service):
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        organization = OrganizationFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        authorized = ProjectFactory.create(name="aws-sdk-s3")
+        OrganizationProjectFactory.create(organization=organization, project=authorized)
+        ProjectFactory.create(name="aws-sdk-legacy")  # covered, unauthorized
+        ProjectFactory.create(name="boto3")  # not covered
+
+        authorized_count, unauthorized_count = (
+            organization_service.namespace_coverage_counts(namespace)
+        )
+        assert (authorized_count, unauthorized_count) == (1, 1)
+        assert organization_service.namespace_authorized_project_ids(namespace) == {
+            authorized.id
+        }
+        covered = organization_service.namespace_covered_projects_query(namespace).all()
+        assert {p.name for p in covered} == {"aws-sdk-s3", "aws-sdk-legacy"}
+
+    def test_delete_namespace_cascades_grants(self, organization_service):
+        namespace = NamespaceFactory.create()
+        grant = NamespaceGrantFactory.create(namespace=namespace)
+
+        organization_service.delete_namespace(namespace.id)
+
+        assert organization_service.get_namespace(namespace.id) is None
+        assert organization_service.get_namespace_grant(grant.id) is None
+
+    def test_add_and_get_namespace_grant(self, organization_service):
+        namespace = NamespaceFactory.create()
+        organization = OrganizationFactory.create()
+
+        grant = organization_service.add_namespace_grant(
+            namespace.id, organization.id, is_owner=True
+        )
+
+        assert grant.is_owner is True
+        assert organization_service.get_namespace_grant(grant.id) == grant
+        assert organization_service.get_organization_namespace_grants(
+            organization.id
+        ) == [grant]
+
+    def test_delete_non_owner_grant(self, organization_service):
+        grant = NamespaceGrantFactory.create(is_owner=False)
+
+        organization_service.delete_namespace_grant(grant.id)
+
+        assert organization_service.get_namespace_grant(grant.id) is None
+
+    def test_delete_owner_grant_with_co_owner(self, organization_service):
+        namespace = NamespaceFactory.create()
+        owner = NamespaceGrantFactory.create(namespace=namespace, is_owner=True)
+        NamespaceGrantFactory.create(namespace=namespace, is_owner=True)
+
+        organization_service.delete_namespace_grant(owner.id)
+
+        assert organization_service.get_namespace_grant(owner.id) is None
+
+    def test_delete_last_owner_grant_rejected(self, organization_service):
+        grant = NamespaceGrantFactory.create(is_owner=True)
+
+        with pytest.raises(services.NamespaceConflictError):
+            organization_service.delete_namespace_grant(grant.id)
+
+        assert organization_service.get_namespace_grant(grant.id) == grant
+
+
+class TestNamespaceApplicationService:
+    def test_add_and_get_application(self, organization_service):
+        organization = OrganizationFactory.create()
+        user = UserFactory.create()
+
+        application = organization_service.add_namespace_application(
+            "litestar", organization.id, user, is_open=True, message="please"
+        )
+
+        assert application.normalized_name == "litestar"
+        assert application.is_open is True
+        assert application.message == "please"
+        assert application.status == NamespaceApplicationStatus.Submitted
+        assert (
+            organization_service.get_namespace_application(application.id)
+            == application
+        )
+
+    def test_get_namespace_applications_filtered(self, organization_service):
+        submitted = NamespaceApplicationFactory.create()
+        NamespaceApplicationFactory.create(status=NamespaceApplicationStatus.Declined)
+
+        assert organization_service.get_namespace_applications(
+            status=NamespaceApplicationStatus.Submitted
+        ) == [submitted]
+        assert len(organization_service.get_namespace_applications()) == 2
+
+    def test_get_organization_namespace_applications(self, organization_service):
+        organization = OrganizationFactory.create()
+        application = NamespaceApplicationFactory.create(organization=organization)
+        NamespaceApplicationFactory.create()
+
+        assert organization_service.get_organization_namespace_applications(
+            organization.id
+        ) == [application]
+
+    def test_approve_creates_namespace_and_grant(
+        self, db_request, organization_service, mocker
+    ):
+        send_approved = mocker.patch.object(
+            services, "send_namespace_request_approved_email"
+        )
+        organization = OrganizationFactory.create()
+        application = NamespaceApplicationFactory.create(
+            name="litestar", organization=organization, is_open=True
+        )
+
+        namespace = organization_service.approve_namespace_application(
+            application.id, db_request, is_manual=True
+        )
+
+        assert namespace.normalized_name == "litestar"
+        assert namespace.is_open is True
+        assert namespace.is_manual is True
+        # Comped reservations activate immediately.
+        assert namespace.status == NamespaceStatus.Active
+        assert application.status == NamespaceApplicationStatus.Approved
+        grant = organization_service.get_organization_namespace_grants(organization.id)
+        assert grant[0].namespace_id == namespace.id
+        assert grant[0].is_owner is True
+        send_approved.assert_called_once()
+
+    def test_approve_company_lands_pending_billing(
+        self, db_request, organization_service, mocker
+    ):
+        mocker.patch.object(services, "send_namespace_request_approved_email")
+        organization = OrganizationFactory.create(orgtype="Company")
+        application = NamespaceApplicationFactory.create(
+            name="litestar", organization=organization
+        )
+
+        namespace = organization_service.approve_namespace_application(
+            application.id, db_request
+        )
+
+        # Billable company reservation awaits upfront payment.
+        assert namespace.status == NamespaceStatus.PendingBilling
+
+    def test_approve_community_is_active(
+        self, db_request, organization_service, mocker
+    ):
+        mocker.patch.object(services, "send_namespace_request_approved_email")
+        organization = OrganizationFactory.create(orgtype="Community")
+        application = NamespaceApplicationFactory.create(
+            name="litestar", organization=organization
+        )
+
+        namespace = organization_service.approve_namespace_application(
+            application.id, db_request
+        )
+
+        assert namespace.status == NamespaceStatus.Active
+
+    def test_activate_namespace(self, organization_service):
+        namespace = NamespaceFactory.create(
+            name="litestar", status=NamespaceStatus.PendingBilling
+        )
+
+        organization_service.activate_namespace(namespace.id)
+
+        assert namespace.status == NamespaceStatus.Active
+
+    def test_freeze_namespace(self, organization_service):
+        namespace = NamespaceFactory.create(
+            name="litestar", status=NamespaceStatus.Active
+        )
+
+        organization_service.freeze_namespace(namespace.id)
+
+        assert namespace.status == NamespaceStatus.Frozen
+
+    def test_attach_namespace_subscription(self, organization_service):
+        namespace = NamespaceFactory.create(name="litestar")
+        subscription = StripeSubscriptionFactory.create()
+
+        link = organization_service.attach_namespace_subscription(
+            namespace.id, subscription.id
+        )
+
+        assert link.namespace_id == namespace.id
+        assert link.subscription_id == subscription.id
+        assert namespace.subscription == subscription
+
+    def test_get_namespace_by_subscription(self, organization_service):
+        link = NamespaceStripeSubscriptionFactory.create()
+
+        assert (
+            organization_service.get_namespace_by_subscription(link.subscription_id)
+            == link.namespace
+        )
+
+    def test_get_namespace_by_subscription_missing(self, organization_service):
+        assert organization_service.get_namespace_by_subscription(uuid.uuid4()) is None
+
+    def test_approve_overlap_raises(self, db_request, organization_service, mocker):
+        mocker.patch.object(services, "send_namespace_request_approved_email")
+        NamespaceFactory.create(name="litestar")
+        application = NamespaceApplicationFactory.create(name="litestar-plugin")
+
+        with pytest.raises(services.NamespaceConflictError):
+            organization_service.approve_namespace_application(
+                application.id, db_request
+            )
+
+    def test_decline(self, db_request, organization_service, mocker):
+        send_declined = mocker.patch.object(
+            services, "send_namespace_request_declined_email"
+        )
+        application = NamespaceApplicationFactory.create(name="litestar")
+
+        result = organization_service.decline_namespace_application(
+            application.id, db_request
+        )
+
+        assert result.status == NamespaceApplicationStatus.Declined
+        send_declined.assert_called_once()

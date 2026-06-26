@@ -33,6 +33,9 @@ from warehouse.utils.paginate import paginate_url_factory
 from ....common.db.accounts import UserFactory
 from ....common.db.observations import ObserverFactory
 from ....common.db.organizations import (
+    NamespaceApplicationFactory,
+    NamespaceFactory,
+    NamespaceGrantFactory,
     OrganizationFactory,
     OrganizationProjectFactory,
 )
@@ -191,7 +194,47 @@ class TestProjectDetail:
             "UPLOAD_LIMIT_CAP": views.UPLOAD_LIMIT_CAP,
             "observation_kinds": ObservationKind,
             "observations": [],
+            "covering_namespace": None,
+            "namespace_authorized": None,
+            "covering_namespace_application": None,
         }
+
+    def test_covered_by_namespace_authorized(self, db_request):
+        organization = OrganizationFactory.create()
+        namespace = NamespaceFactory.create(name="dicore")
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=organization, is_owner=True
+        )
+        project = ProjectFactory.create(name="dicore-sdk")
+        OrganizationProjectFactory.create(organization=organization, project=project)
+        db_request.matchdict["project_name"] = str(project.normalized_name)
+
+        result = views.project_detail(project, db_request)
+
+        assert result["covering_namespace"] == namespace
+        assert result["namespace_authorized"] is True
+        assert result["covering_namespace_application"] is None
+
+    def test_covered_by_namespace_unauthorized(self, db_request):
+        namespace = NamespaceFactory.create(name="dicore")
+        project = ProjectFactory.create(name="dicore-legacy")
+        db_request.matchdict["project_name"] = str(project.normalized_name)
+
+        result = views.project_detail(project, db_request)
+
+        assert result["covering_namespace"] == namespace
+        assert result["namespace_authorized"] is False
+        assert result["covering_namespace_application"] is None
+
+    def test_covered_by_pending_application(self, db_request):
+        application = NamespaceApplicationFactory.create(name="cloudshell")
+        project = ProjectFactory.create(name="cloudshell-di")
+        db_request.matchdict["project_name"] = str(project.normalized_name)
+
+        result = views.project_detail(project, db_request)
+
+        assert result["covering_namespace"] is None
+        assert result["covering_namespace_application"] == application
 
     def test_non_normalized_name(self, db_request):
         project = ProjectFactory.create(name="NotNormalized")

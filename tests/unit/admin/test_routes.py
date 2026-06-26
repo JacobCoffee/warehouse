@@ -85,6 +85,39 @@ def test_includeme():
             "/admin/organizations/{organization_id}/oidc-issuers/{issuer_id}/delete/",
             domain=warehouse,
         ),
+        pretend.call("admin.namespace.list", "/admin/namespaces/", domain=warehouse),
+        pretend.call("admin.namespace.add", "/admin/namespaces/add/", domain=warehouse),
+        pretend.call(
+            "admin.namespace.delete", "/admin/namespaces/delete/", domain=warehouse
+        ),
+        pretend.call(
+            "admin.namespace.activate", "/admin/namespaces/activate/", domain=warehouse
+        ),
+        pretend.call(
+            "admin.namespace.detail",
+            "/admin/namespaces/{namespace_id}/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.namespace_application.list",
+            "/admin/namespace_applications/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.namespace_application.approve",
+            "/admin/namespace_applications/approve/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.namespace_application.decline",
+            "/admin/namespace_applications/decline/",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "admin.namespace_application.detail",
+            "/admin/namespace_applications/{namespace_application_id}/",
+            domain=warehouse,
+        ),
         pretend.call(
             "admin.organization_application.list",
             "/admin/organization_applications/",
