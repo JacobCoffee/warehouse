@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans namespace=namespace %}Action required: pay to activate your namespace reservation '{{ namespace }}'{% endtrans %}{% endblock %}

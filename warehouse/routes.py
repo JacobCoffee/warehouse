@@ -323,6 +323,13 @@ def includeme(config):
         domain=warehouse,
     )
     config.add_route(
+        "manage.organization.billing",
+        "/manage/organization/{organization_name}/billing/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    config.add_route(
         "manage.organization.activate_subscription",
         "/manage/organization/{organization_name}/subscription/activate/",
         factory="warehouse.organizations.models:OrganizationFactory",
@@ -346,6 +353,28 @@ def includeme(config):
     config.add_route(
         "manage.organization.teams",
         "/manage/organization/{organization_name}/teams/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    config.add_route(
+        "manage.organization.namespaces",
+        "/manage/organization/{organization_name}/namespaces/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    # Static path must precede the greedy {namespace_id} detail route below.
+    config.add_route(
+        "manage.organization.activate_namespace",
+        "/manage/organization/{organization_name}/namespaces/activate/",
+        factory="warehouse.organizations.models:OrganizationFactory",
+        traverse="/{organization_name}",
+        domain=warehouse,
+    )
+    config.add_route(
+        "manage.organization.namespace",
+        "/manage/organization/{organization_name}/namespaces/{namespace_id}/",
         factory="warehouse.organizations.models:OrganizationFactory",
         traverse="/{organization_name}",
         domain=warehouse,

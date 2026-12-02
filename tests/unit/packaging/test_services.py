@@ -16,6 +16,7 @@ from zope.interface.verify import verifyClass
 import warehouse.packaging.services
 
 from warehouse.admin.flags import AdminFlag, AdminFlagValue
+from warehouse.organizations.models import NamespaceStatus
 from warehouse.packaging.interfaces import (
     IDocsStorage,
     IFileStorage,
@@ -23,6 +24,7 @@ from warehouse.packaging.interfaces import (
     ISimpleStorage,
     ProjectNameUnavailableExistingError,
     ProjectNameUnavailableInvalidError,
+    ProjectNameUnavailableNamespaceError,
     ProjectNameUnavailableProhibitedError,
     ProjectNameUnavailableSimilarError,
     ProjectNameUnavailableStdlibError,
@@ -47,6 +49,11 @@ from warehouse.packaging.services import (
 from warehouse.rate_limiting.interfaces import WindowStats
 
 from ...common.db.accounts import UserFactory
+from ...common.db.organizations import (
+    NamespaceFactory,
+    NamespaceGrantFactory,
+    OrganizationFactory,
+)
 from ...common.db.packaging import ProhibitedProjectFactory, ProjectFactory
 
 
@@ -1194,6 +1201,155 @@ class TestProjectService:
 
         # Should not raise any exception
         service.check_project_name("foo")
+
+    # --- Namespace (PEP 752) reservation checks ---
+
+    def test_check_namespace_unreserved_ok(self, db_session):
+        service = ProjectService(session=db_session)
+        # No namespaces exist; anything is allowed.
+        service.check_namespace("aws-sdk-s3", organization_id=None)
+
+    def test_check_namespace_open_allows_anyone(self, db_session):
+        service = ProjectService(session=db_session)
+        NamespaceFactory.create(name="aws-sdk", is_open=True)
+        # Open namespace: creation permitted with no organization context.
+        service.check_namespace("aws-sdk-s3", organization_id=None)
+
+    def test_check_namespace_authorized_org_ok(self, db_session):
+        service = ProjectService(session=db_session)
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        org = OrganizationFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=org, is_owner=True
+        )
+        service.check_namespace("aws-sdk-s3", organization_id=org.id)
+
+    def test_check_namespace_restricted_blocks_outsider(self, db_session):
+        service = ProjectService(session=db_session)
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        owner = OrganizationFactory.create(name="amazon")
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=owner, is_owner=True
+        )
+        outsider = OrganizationFactory.create()
+
+        with pytest.raises(ProjectNameUnavailableNamespaceError) as exc:
+            service.check_namespace("aws-sdk-s3", organization_id=outsider.id)
+
+        assert exc.value.reserved_prefix == "aws-sdk"
+        assert exc.value.reserving_organization_name == "amazon"
+
+    def test_check_namespace_restricted_blocks_no_org(self, db_session):
+        service = ProjectService(session=db_session)
+        NamespaceFactory.create(name="aws-sdk")
+
+        with pytest.raises(ProjectNameUnavailableNamespaceError) as exc:
+            service.check_namespace("aws-sdk-s3", organization_id=None)
+
+        # No owner grant exists, so the reserving org name is unknown.
+        assert exc.value.reserving_organization_name is None
+
+    def test_check_namespace_does_not_match_non_boundary(self, db_session):
+        service = ProjectService(session=db_session)
+        NamespaceFactory.create(name="aws-sdk")
+        # ``aws-sdkx`` is not covered (no hyphen boundary), so it is allowed.
+        service.check_namespace("aws-sdkx", organization_id=None)
+
+    def test_check_namespace_fail_closed_with_overlap(self, db_session):
+        service = ProjectService(session=db_session)
+        # Simulate a post-race overlap (factories bypass the overlap guard): a
+        # restricted parent and an open child both cover "foo-bar-baz". The gate
+        # must block on the restricted parent rather than picking the open child.
+        NamespaceFactory.create(name="foo", is_open=False)
+        NamespaceFactory.create(name="foo-bar", is_open=True)
+
+        with pytest.raises(ProjectNameUnavailableNamespaceError) as exc:
+            service.check_namespace("foo-bar-baz", organization_id=None)
+        assert exc.value.reserved_prefix == "foo"
+
+    @pytest.mark.parametrize(
+        "status",
+        [NamespaceStatus.PendingBilling, NamespaceStatus.Frozen],
+    )
+    def test_check_namespace_only_active_enforces(self, db_session, status):
+        service = ProjectService(session=db_session)
+        # A restricted namespace that is not ACTIVE (approved-but-unpaid, or
+        # lapsed) holds the name but does not block project creation.
+        NamespaceFactory.create(name="aws-sdk", is_open=False, status=status)
+
+        service.check_namespace("aws-sdk-s3", organization_id=None)
+
+    def test_create_project_blocked_by_restricted_namespace(self, db_request):
+        service = ProjectService(session=db_request.db)
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        owner = OrganizationFactory.create(name="amazon")
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=owner, is_owner=True
+        )
+        creator = UserFactory.create()
+        db_request.help_url = lambda **kw: "/the/help/url/"
+
+        with pytest.raises(HTTPForbidden) as exc:
+            service.create_project("aws-sdk-s3", creator, db_request, ratelimited=False)
+
+        assert exc.value.status_code == 403
+        assert "reserved" in exc.value.detail
+
+    def test_create_project_allowed_for_owning_org(self, db_request):
+        service = ProjectService(session=db_request.db)
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        org = OrganizationFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=org, is_owner=True
+        )
+        creator = UserFactory.create()
+
+        project = service.create_project(
+            "aws-sdk-s3",
+            creator,
+            db_request,
+            ratelimited=False,
+            organization_id=org.id,
+        )
+        assert project.name == "aws-sdk-s3"
+
+    def test_create_project_for_organization_id_authorizes_without_ownership(
+        self, db_request
+    ):
+        service = ProjectService(session=db_request.db)
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        org = OrganizationFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=org, is_owner=True
+        )
+        creator = UserFactory.create()
+
+        project = service.create_project(
+            "aws-sdk-s3",
+            creator,
+            db_request,
+            creator_is_owner=False,
+            ratelimited=False,
+            for_organization_id=org.id,
+        )
+        # Authorized via for_organization_id, but no ownership row was created.
+        assert project.organization is None
+
+    def test_create_project_conflicting_org_ids_raises(self, db_request):
+        service = ProjectService(session=db_request.db)
+        org_a = OrganizationFactory.create()
+        org_b = OrganizationFactory.create()
+        creator = UserFactory.create()
+
+        with pytest.raises(ValueError, match="must not disagree"):
+            service.create_project(
+                "anything",
+                creator,
+                db_request,
+                ratelimited=False,
+                organization_id=org_a.id,
+                for_organization_id=org_b.id,
+            )
 
 
 def test_project_service_factory(db_request, ratelimit_service):

@@ -1052,6 +1052,43 @@ class TestAddOrganizationProjectForm:
         assert not form.validate() if errors else form.validate(), str(form.errors)
         assert form.errors == errors
 
+    def test_validate_new_project_name_namespace_reserved(self, pyramid_request):
+        pyramid_request.POST = MultiDict(
+            {
+                "add_existing_project": "false",
+                "existing_project_name": "",
+                "new_project_name": "aws-sdk-s3",
+            }
+        )
+
+        form = forms.AddOrganizationProjectForm(
+            pyramid_request.POST,
+            project_choices=set(),
+            project_factory={},
+            namespace_check=lambda name: "reserved!",
+        )
+
+        assert not form.validate()
+        assert form.errors == {"new_project_name": ["reserved!"]}
+
+    def test_validate_new_project_name_namespace_ok(self, pyramid_request):
+        pyramid_request.POST = MultiDict(
+            {
+                "add_existing_project": "false",
+                "existing_project_name": "",
+                "new_project_name": "aws-sdk-s3",
+            }
+        )
+
+        form = forms.AddOrganizationProjectForm(
+            pyramid_request.POST,
+            project_choices=set(),
+            project_factory={},
+            namespace_check=lambda name: None,
+        )
+
+        assert form.validate(), str(form.errors)
+
 
 class TestTransferOrganizationProjectForm:
     def test_validate(self, pyramid_request):

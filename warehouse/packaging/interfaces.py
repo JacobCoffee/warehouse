@@ -78,6 +78,15 @@ class IProjectService(Interface):
         Check if a project name is valid and available for use.
         """
 
+    def check_namespace(name, *, organization_id: UUID | None = None):
+        """
+        Check whether ``name`` may be created given namespace reservations.
+
+        Raises ``ProjectNameUnavailableNamespaceError`` if ``name`` falls under
+        a restricted namespace that ``organization_id`` does not hold a grant
+        for. Open namespaces and unreserved names pass.
+        """
+
     def create_project(
         name,
         creator,
@@ -85,12 +94,20 @@ class IProjectService(Interface):
         *,
         creator_is_owner=True,
         organization_id: UUID | None = None,
+        for_organization_id: UUID | None = None,
     ):
         """
         Creates a new project, recording a user as its creator.
 
         If `creator_is_owner`, a `Role` is also added to the project
         marking `creator` as a project owner.
+
+        `organization_id` makes the project owned by that organization.
+        `for_organization_id` is authorization-only: it identifies the
+        organization the project is being created on behalf of (for the
+        namespace check) WITHOUT creating an ownership association, for callers
+        that attach ownership separately. Passing both with differing values is
+        an error.
         """
 
 
@@ -130,3 +147,11 @@ class ProjectNameUnavailableTypoSquattingError(ProjectNameUnavailableError):
     def __init__(self, check_name: str, existing_project_name: str):
         self.check_name: str = check_name
         self.existing_project_name: str = existing_project_name
+
+
+class ProjectNameUnavailableNamespaceError(ProjectNameUnavailableError):
+    """Project name falls under a restricted namespace owned by an organization."""
+
+    def __init__(self, reserved_prefix: str, reserving_organization_name: str | None):
+        self.reserved_prefix: str = reserved_prefix
+        self.reserving_organization_name: str | None = reserving_organization_name

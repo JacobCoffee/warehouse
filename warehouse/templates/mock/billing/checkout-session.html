@@ -21,7 +21,7 @@
         This is a local mock of the billing checkout page where users enter their billing information. Please click <strong>Subscribe</strong> below to simulate a successful payment or <strong>Cancel</strong> to return to the previous page.
       </p>
       <form method="post"
-            action="{{ request.route_path('mock.billing.trigger-checkout-session-completed', organization_name=organization.normalized_name) }}">
+            action="{{ request.route_path('mock.billing.trigger-checkout-session-completed', organization_name=organization.normalized_name, _query={'namespace_id': namespace_id} if namespace_id else {}) }}">
         <div class="form-group">
           <input name="csrf_token"
                  type="hidden"

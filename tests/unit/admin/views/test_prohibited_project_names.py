@@ -15,7 +15,12 @@ from warehouse.organizations.models import OrganizationProject
 from warehouse.packaging.models import ProhibitedProjectName, Project, Role
 
 from ....common.db.accounts import UserFactory
-from ....common.db.organizations import OrganizationFactory, OrganizationRoleFactory
+from ....common.db.organizations import (
+    NamespaceFactory,
+    NamespaceGrantFactory,
+    OrganizationFactory,
+    OrganizationRoleFactory,
+)
 from ....common.db.packaging import (
     FileFactory,
     ProhibitedProjectFactory,
@@ -527,6 +532,29 @@ class TestReleaseProhibitedProjectName:
         )
         assert role is not None
         assert db_request.db.query(Role).filter(Role.project == project).count() == 1
+
+    def test_release_is_not_namespace_gated(self, db_request):
+        # Admin release constructs the Project directly and intentionally
+        # bypasses the create_project namespace (PEP 752) gate. A name under a
+        # restricted namespace owned by another organization is still released.
+        UserFactory.create(username="methodman")
+        ProhibitedProjectFactory.create(name="aws-sdk-s3")
+        namespace = NamespaceFactory.create(name="aws-sdk")
+        other_org = OrganizationFactory.create()
+        NamespaceGrantFactory.create(
+            namespace=namespace, organization=other_org, is_owner=True
+        )
+
+        db_request.POST["project_name"] = "aws-sdk-s3"
+        db_request.POST["username"] = "methodman"
+
+        result = views.release_prohibited_project_name(db_request)
+
+        assert isinstance(result, HTTPSeeOther)
+        assert (
+            db_request.db.query(Project).filter(Project.name == "aws-sdk-s3").count()
+            == 1
+        )
 
     def test_username_and_organization(self, db_request):
         ProhibitedProjectFactory.create(name="wutang")

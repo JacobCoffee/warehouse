@@ -376,6 +376,69 @@ def send_new_organization_moreinformationneeded_email(
     }
 
 
+@_email("namespace-request-submitted")
+def send_namespace_request_submitted_email(
+    request, user, *, organization_name, namespace
+):
+    return {
+        "organization_name": organization_name,
+        "namespace": namespace,
+    }
+
+
+@_email("namespace-request-approved")
+def send_namespace_request_approved_email(
+    request, user, *, organization_name, namespace, message=""
+):
+    return {
+        "organization_name": organization_name,
+        "namespace": namespace,
+        "message": message,
+    }
+
+
+@_email("namespace-request-declined")
+def send_namespace_request_declined_email(
+    request, user, *, organization_name, namespace, message=""
+):
+    return {
+        "organization_name": organization_name,
+        "namespace": namespace,
+        "message": message,
+    }
+
+
+@_email("namespace-billing-reminder")
+def send_namespace_billing_reminder_email(
+    request, user, *, organization_name, namespace
+):
+    return {
+        "organization_name": organization_name,
+        "namespace": namespace,
+    }
+
+
+@_email("namespace-frozen")
+def send_namespace_frozen_email(request, user, *, organization_name, namespace):
+    return {
+        "organization_name": organization_name,
+        "namespace": namespace,
+    }
+
+
+@_email("namespace-released")
+def send_namespace_released_email(
+    request, user, *, organization_name, namespace, reason
+):
+    # ``reason`` is one of "unpaid" (never paid from pending_billing) or
+    # "lapsed" (frozen for 90 days); the template renders each differently.
+    return {
+        "organization_name": organization_name,
+        "namespace": namespace,
+        "reason": reason,
+    }
+
+
 @_email("organization-project-added")
 def send_organization_project_added_email(
     request, user, *, organization_name, project_name

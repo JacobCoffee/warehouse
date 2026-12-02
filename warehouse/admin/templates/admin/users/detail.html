@@ -100,6 +100,11 @@
                 Org Applications <span class="float-right badge bg-info">{{ user.organization_applications | length }}</span>
               </a>
             </li>
+            <li class="nav-item">
+              <a href="#namespace-applications" class="nav-link">
+                Namespace Requests <span class="float-right badge bg-info">{{ user.namespace_applications | length }}</span>
+              </a>
+            </li>
           </ul>
         </div>
 
@@ -1023,6 +1028,42 @@
             {% for application in user.organization_applications %}
               <tr>
                 <td><a href="{{ request.route_path('admin.organization_application.detail', organization_application_id=application.id) }}">{{ application.name }}</a></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div> <!-- .card -->
+      {% endif %}
+
+      {% if user.namespace_applications %}
+      <div class="card">
+        <div class="card-header with-border">
+          <h3 class="card-title">Namespace Requests</h3>
+          <div class="card-tools">
+            <a href="{{ request.route_path('admin.namespace_application.list') }}" class="btn btn-tool" title="All namespace requests">
+              <i class="fa fa-external-link-alt"></i> Queue
+            </a>
+          </div>
+        </div>
+
+        <div class="card-body table-responsive p-0">
+          <table class="table table-hover" id="namespace-applications">
+            <thead>
+              <tr>
+                <th>Namespace</th>
+                <th>Organization</th>
+                <th>Mode</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+            {% for application in user.namespace_applications %}
+              <tr>
+                <td><a href="{{ request.route_path('admin.namespace_application.detail', namespace_application_id=application.id) }}">{{ application.normalized_name }}</a></td>
+                <td><a href="{{ request.route_path('admin.organization.detail', organization_id=application.organization.id) }}">{{ application.organization.name }}</a></td>
+                <td>{{ "Open" if application.is_open else "Restricted" }}</td>
+                <td>{{ application.status.value }}</td>
               </tr>
             {% endfor %}
             </tbody>

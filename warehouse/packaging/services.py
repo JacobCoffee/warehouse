@@ -31,7 +31,14 @@ from warehouse.events.tags import EventTag
 from warehouse.helpdesk.interfaces import IAdminNotificationService
 from warehouse.metrics import IMetricsService
 from warehouse.oidc.models import PendingOIDCPublisher
-from warehouse.organizations.models import OrganizationProject
+from warehouse.organizations.models import (
+    Namespace,
+    NamespaceGrant,
+    NamespaceStatus,
+    Organization,
+    OrganizationProject,
+    namespace_covers,
+)
 from warehouse.packaging.interfaces import (
     IDocsStorage,
     IFileStorage,
@@ -39,6 +46,7 @@ from warehouse.packaging.interfaces import (
     ISimpleStorage,
     ProjectNameUnavailableExistingError,
     ProjectNameUnavailableInvalidError,
+    ProjectNameUnavailableNamespaceError,
     ProjectNameUnavailableProhibitedError,
     ProjectNameUnavailableSimilarError,
     ProjectNameUnavailableStdlibError,
@@ -537,6 +545,62 @@ class ProjectService:
                 existing_project_name=typo_check_match[1],
             )
 
+    def check_namespace(self, name, *, organization_id=None):
+        """
+        Check whether ``name`` may be created given namespace reservations
+        (PEP 752). Raises ``ProjectNameUnavailableNamespaceError`` when ``name``
+        falls under a restricted namespace that ``organization_id`` holds no
+        grant for. Unreserved names and open namespaces pass.
+        """
+        normalized = canonicalize_name(name)
+        # Evaluate EVERY covering namespace (hyphen-component boundary), not just
+        # one. Namespaces are not supposed to overlap, but the overlap guard on
+        # creation is best-effort (admin-only, not atomic), so a restricted
+        # parent and an open child could both cover a name. Blocking on any
+        # restricted-and-ungranted match keeps this fail-closed rather than
+        # letting an unordered ``.first()`` pick the permissive one.
+        namespaces = self.db.scalars(
+            select(Namespace)
+            .where(
+                namespace_covers(Namespace.normalized_name, normalized),
+                # Only ACTIVE namespaces enforce. pending_billing (approved but
+                # unpaid) and frozen (lapsed) hold the name but grant nothing —
+                # an unpaid approval can't block anyone.
+                Namespace.status == NamespaceStatus.Active,
+            )
+            .order_by(func.length(Namespace.normalized_name))
+        ).all()
+
+        for namespace in namespaces:
+            # Authorized: the creating organization holds a grant here.
+            if organization_id is not None and self.db.scalar(
+                select(
+                    exists().where(
+                        NamespaceGrant.namespace_id == namespace.id,
+                        NamespaceGrant.organization_id == organization_id,
+                    )
+                )
+            ):
+                continue
+
+            # Open namespaces permit creation by anyone (flagged unauthorized).
+            if namespace.is_open:
+                continue
+
+            # Restricted and unauthorized: block.
+            owner = self.db.scalars(
+                select(Organization)
+                .join(NamespaceGrant, NamespaceGrant.organization_id == Organization.id)
+                .where(
+                    NamespaceGrant.namespace_id == namespace.id,
+                    NamespaceGrant.is_owner.is_(True),
+                )
+            ).first()
+            raise ProjectNameUnavailableNamespaceError(
+                reserved_prefix=namespace.normalized_name,
+                reserving_organization_name=owner.name if owner is not None else None,
+            )
+
     def create_project(
         self,
         name,
@@ -546,7 +610,17 @@ class ProjectService:
         creator_is_owner=True,
         ratelimited=True,
         organization_id=None,
+        for_organization_id=None,
     ):
+        if (
+            organization_id is not None
+            and for_organization_id is not None
+            and organization_id != for_organization_id
+        ):
+            raise ValueError(
+                "organization_id and for_organization_id must not disagree"
+            )
+
         if ratelimited:
             self._check_ratelimits(request, creator)
 
@@ -686,6 +760,27 @@ class ProjectService:
                 tags=[f"check_name:{exc.check_name!r}"],
             )
             # and continue with the project creation
+
+        # Enforce namespace (PEP 752) reservations. The authorizing organization
+        # is the one that will own the project (`organization_id`) or, for callers
+        # that attach ownership separately, `for_organization_id`.
+        try:
+            self.check_namespace(
+                name, organization_id=organization_id or for_organization_id
+            )
+        except ProjectNameUnavailableNamespaceError as exc:
+            owner = exc.reserving_organization_name
+            raise HTTPForbidden(
+                (
+                    "The name {name!r} is reserved by the {owner!r} organization's "
+                    "{prefix!r} namespace. See {projecthelp} for more information."
+                ).format(
+                    name=name,
+                    owner=owner,
+                    prefix=exc.reserved_prefix,
+                    projecthelp=request.help_url(_anchor="project-name"),
+                ),
+            ) from None
 
         # The project name is valid: create it and add it
         project = Project(name=name)

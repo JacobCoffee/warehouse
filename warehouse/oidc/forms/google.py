@@ -24,10 +24,13 @@ class GooglePublisherBase(wtforms.Form):
 class PendingGooglePublisherForm(GooglePublisherBase, PendingPublisherMixin):
     __params__ = [*GooglePublisherBase.__params__, "project_name"]
 
-    def __init__(self, *args, route_url, check_project_name, user, **kwargs):
+    def __init__(
+        self, *args, route_url, check_project_name, user, check_namespace=None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         self._route_url = route_url
         self._check_project_name = check_project_name
+        self._check_namespace = check_namespace
         self._user = user
 
     @property

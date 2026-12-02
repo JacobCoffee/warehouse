@@ -1,0 +1,52 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% extends "manage_organization_base.html" %}
+{% import "warehouse:templates/includes/pagination.html" as pagination %}
+{% set user = request.user %}
+{% set title = gettext("Namespace") + " " + namespace.normalized_name %}
+{% set active_tab = "namespaces" %}
+{% block title %}
+  {% trans namespace=namespace.normalized_name %}Namespace '{{ namespace }}'{% endtrans %}
+{% endblock %}
+{% block main %}
+  <p>
+    <a href="{{ request.route_path('manage.organization.namespaces', organization_name=organization.normalized_name) }}">← {% trans %}All namespaces{% endtrans %}</a>
+  </p>
+  <h2>
+    {{ namespace.normalized_name }}
+    <span class="badge badge--neutral">{{ gettext("Open") if namespace.is_open else gettext("Restricted") }}</span>
+  </h2>
+  <p>
+    {% trans authorized=authorized_count, unauthorized=unauthorized_count %}{{ authorized }} authorized, {{ unauthorized }} unauthorized of the projects covered by this prefix.{% endtrans %}
+    {% if unauthorized_count %}
+      {% trans %}Unauthorized projects existed before the namespace was reserved and are not owned by your organization. You can leave them as-is, or bring ones you own into the organization from the{% endtrans %}
+      <a href="{{ request.route_path('manage.organization.projects', organization_name=organization.normalized_name) }}">{% trans %}Projects tab{% endtrans %}</a>.
+    {% endif %}
+  </p>
+  {% if projects.items %}
+    <table class="table">
+      <thead>
+        <tr>
+          <th>{% trans %}Project{% endtrans %}</th>
+          <th>{% trans %}Status{% endtrans %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for project in projects.items %}
+          <tr>
+            <td><a href="{{ request.route_path('packaging.project', name=project.normalized_name) }}">{{ project.name }}</a></td>
+            <td>
+              {% if project.id in authorized_project_ids %}
+                <span class="badge badge--success">{% trans %}Authorized{% endtrans %}</span>
+              {% else %}
+                <span class="badge badge--warning">{% trans %}Unauthorized{% endtrans %}</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {{ pagination.paginate(projects) }}
+  {% else %}
+    <p>{% trans %}No projects are covered by this namespace yet.{% endtrans %}</p>
+  {% endif %}
+{% endblock %}

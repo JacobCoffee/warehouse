@@ -312,6 +312,36 @@
 </div>
 {% endif %}
 
+{% if covering_namespace %}
+<div class="card card-secondary" id="namespace">
+  <div class="card-header">Namespace</div>
+  <div class="card-body">
+    <p>
+      Covered by the
+      <a href="{{ request.route_path('admin.namespace.detail', namespace_id=covering_namespace.id) }}">{{ covering_namespace.normalized_name }}</a>
+      namespace ({{ "open" if covering_namespace.is_open else "restricted" }}).
+      {% if namespace_authorized %}
+        <span class="badge bg-success">Authorized</span>
+      {% else %}
+        <span class="badge bg-warning">Unauthorized</span>
+        &mdash; not owned by an organization holding a grant on this namespace.
+      {% endif %}
+    </p>
+  </div>
+</div>
+{% elif covering_namespace_application %}
+<div class="card card-secondary" id="namespace">
+  <div class="card-header">Namespace</div>
+  <div class="card-body">
+    <p>
+      No namespace is reserved, but a pending request for the
+      <a href="{{ request.route_path('admin.namespace_application.detail', namespace_application_id=covering_namespace_application.id) }}">{{ covering_namespace_application.normalized_name }}</a>
+      prefix would cover this project.
+    </p>
+  </div>
+</div>
+{% endif %}
+
 <div class="card card-secondary" id="maintainers">
   <div class="card-header">
     <div class="card-title">Maintainers</div>

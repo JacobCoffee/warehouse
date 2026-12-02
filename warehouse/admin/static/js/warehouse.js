@@ -225,6 +225,30 @@ if (OrganizationApplicationsTable.length) {
   table.buttons().container().appendTo($(".col-md-6:eq(0)", table.table().container()));
 }
 
+let NamespaceApplicationsTable = $("#namespace-applications");
+if (NamespaceApplicationsTable.length) {
+  let table = NamespaceApplicationsTable.DataTable({
+    displayLength: 25,
+    lengthChange: true,
+    order: [[5, "desc"], [0, "asc"]],  // submitted, alpha namespace
+    responsive: true,
+  });
+  new $.fn.dataTable.Buttons(table, {buttons: ["copy", "csv", "colvis"]});
+  table.buttons().container().appendTo($(".col-md-6:eq(0)", table.table().container()));
+}
+
+let NamespacesTable = $("#namespaces");
+if (NamespacesTable.length) {
+  let table = NamespacesTable.DataTable({
+    displayLength: 25,
+    lengthChange: true,
+    order: [[0, "asc"]],  // alpha namespace
+    responsive: true,
+  });
+  new $.fn.dataTable.Buttons(table, {buttons: ["copy", "csv", "colvis"]});
+  table.buttons().container().appendTo($(".col-md-6:eq(0)", table.table().container()));
+}
+
 // Admin Observations — server-side DataTable
 let observationsTable = $("#observations-table");
 if (observationsTable.length) {

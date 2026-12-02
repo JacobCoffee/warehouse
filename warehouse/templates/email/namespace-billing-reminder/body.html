@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{% extends "email/_base/body.html" %}
+{% block content %}
+  <p>
+    {% trans namespace=namespace, organization_name=organization_name %}Your reservation of the namespace '{{ namespace }}' for the '{{ organization_name }}' organization has been approved but is not yet active.{% endtrans %}
+  </p>
+  <p>
+    {% trans %}It will not be reserved or enforced until upfront payment is completed. If payment is not received within 30 days of approval, the reservation will be released.{% endtrans %}
+  </p>
+  <p>{% trans %}Visit your organization's Billing page to pay and activate the namespace.{% endtrans %}</p>
+{% endblock %}

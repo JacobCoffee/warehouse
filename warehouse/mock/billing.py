@@ -37,7 +37,11 @@ class MockBillingViews:
         renderer="warehouse:templates/mock/billing/checkout-session.html",
     )
     def mock_checkout_session(self):
-        return {"organization": self.organization}
+        return {
+            "organization": self.organization,
+            # Carried through for namespace add-on checkouts (else None).
+            "namespace_id": self.request.params.get("namespace_id"),
+        }
 
     @view_config(
         route_name="mock.billing.portal-session",
@@ -48,6 +52,13 @@ class MockBillingViews:
 
     @view_config(route_name="mock.billing.trigger-checkout-session-completed")
     def mock_trigger_checkout_session_completed(self):
+        metadata = {
+            "billing_service": "pypi",
+            "domain": "localhost",
+        }
+        # A namespace add-on checkout carries the namespace it funds.
+        if namespace_id := self.request.params.get("namespace_id"):
+            metadata["namespace_id"] = namespace_id
         mock_event = {
             "type": "checkout.session.completed",
             "data": {
@@ -69,10 +80,7 @@ class MockBillingViews:
                         "mocksub_"
                         + "".join(random.choices(digits + ascii_letters, k=24))  # noqa: S311
                     ),
-                    "metadata": {
-                        "billing_service": "pypi",
-                        "domain": "localhost",
-                    },
+                    "metadata": metadata,
                 },
             },
         }

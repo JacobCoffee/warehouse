@@ -3813,7 +3813,9 @@ class TestReAuthentication:
 
 class TestManageAccountPublishingViews:
     def test_initializes(self, metrics):
-        project_service = pretend.stub(check_project_name=lambda name: None)
+        project_service = pretend.stub(
+            check_project_name=lambda name: None, check_namespace=lambda name: None
+        )
 
         def find_service(iface, name=None, context=None):
             if iface is IMetricsService:
@@ -3868,7 +3870,10 @@ class TestManageAccountPublishingViews:
             if iface is IMetricsService:
                 return metrics
             if iface is IProjectService:
-                return pretend.stub(check_project_name=lambda name: None)
+                return pretend.stub(
+                    check_project_name=lambda name: None,
+                    check_namespace=lambda name: None,
+                )
 
             if name == "user_oidc.publisher.register":
                 return user_rate_limiter
@@ -3934,7 +3939,9 @@ class TestManageAccountPublishingViews:
             POST=pretend.stub(),
         )
 
-        project_service = pretend.stub(check_project_name=lambda name: None)
+        project_service = pretend.stub(
+            check_project_name=lambda name: None, check_namespace=lambda name: None
+        )
 
         pending_github_publisher_form_obj = pretend.stub()
         pending_github_publisher_form_cls = pretend.call_recorder(
@@ -3996,6 +4003,7 @@ class TestManageAccountPublishingViews:
                 api_token="fake-api-token",
                 route_url=route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=request.user,
             )
         ]
@@ -4004,12 +4012,15 @@ class TestManageAccountPublishingViews:
                 request.POST,
                 route_url=route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=request.user,
             )
         ]
 
     def test_manage_publishing_admin_disabled(self, monkeypatch, pyramid_request):
-        project_service = pretend.stub(check_project_name=lambda name: None)
+        project_service = pretend.stub(
+            check_project_name=lambda name: None, check_namespace=lambda name: None
+        )
         pyramid_request.find_service = lambda _, **kw: project_service
 
         pyramid_request.user = pretend.stub(id=pretend.stub())
@@ -4097,6 +4108,7 @@ class TestManageAccountPublishingViews:
                 api_token="fake-api-token",
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -4105,6 +4117,7 @@ class TestManageAccountPublishingViews:
                 pyramid_request.POST,
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -4137,7 +4150,9 @@ class TestManageAccountPublishingViews:
     def test_add_pending_oidc_publisher_admin_disabled(
         self, monkeypatch, pyramid_request, view_name, flag, publisher_name
     ):
-        project_service = pretend.stub(check_project_name=lambda name: None)
+        project_service = pretend.stub(
+            check_project_name=lambda name: None, check_namespace=lambda name: None
+        )
         pyramid_request.find_service = lambda interface, **kwargs: {
             IProjectService: project_service,
             IMetricsService: pretend.stub(),
@@ -4231,6 +4246,7 @@ class TestManageAccountPublishingViews:
                 api_token="fake-api-token",
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -4239,6 +4255,7 @@ class TestManageAccountPublishingViews:
                 pyramid_request.POST,
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -4277,7 +4294,9 @@ class TestManageAccountPublishingViews:
         publisher_name,
         metrics,
     ):
-        project_service = pretend.stub(check_project_name=lambda name: None)
+        project_service = pretend.stub(
+            check_project_name=lambda name: None, check_namespace=lambda name: None
+        )
         pyramid_request.find_service = lambda interface, **kwargs: {
             IProjectService: project_service,
             IMetricsService: metrics,
@@ -4378,6 +4397,7 @@ class TestManageAccountPublishingViews:
                 api_token="fake-api-token",
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -4386,6 +4406,7 @@ class TestManageAccountPublishingViews:
                 pyramid_request.POST,
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -5070,7 +5091,9 @@ class TestManageAccountPublishingViews:
     def test_delete_pending_oidc_publisher_admin_disabled(
         self, monkeypatch, pyramid_request
     ):
-        project_service = pretend.stub(check_project_name=lambda name: None)
+        project_service = pretend.stub(
+            check_project_name=lambda name: None, check_namespace=lambda name: None
+        )
         pyramid_request.find_service = lambda interface, **kwargs: {
             IProjectService: project_service,
             IMetricsService: pretend.stub(),
@@ -5161,6 +5184,7 @@ class TestManageAccountPublishingViews:
                 api_token="fake-api-token",
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]
@@ -5169,6 +5193,7 @@ class TestManageAccountPublishingViews:
                 pyramid_request.POST,
                 route_url=pyramid_request.route_url,
                 check_project_name=project_service.check_project_name,
+                check_namespace=project_service.check_namespace,
                 user=pyramid_request.user,
             )
         ]

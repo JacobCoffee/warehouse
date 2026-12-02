@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/body.txt" %}
+
+{% block content %}
+{% trans namespace=namespace, organization_name=organization_name %}Billing for the namespace '{{ namespace }}' reserved by the '{{ organization_name }}' organization has lapsed, so the reservation has been suspended.{% endtrans %}
+
+{% trans %}The name is still held for your organization but is no longer enforced and cannot be used to create new projects. Restore billing within 90 days to reactivate it, or it will be released.{% endtrans %}
+{% endblock %}

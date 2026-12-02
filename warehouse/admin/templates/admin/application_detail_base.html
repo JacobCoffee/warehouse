@@ -1,0 +1,34 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+{#
+  Shared scaffold for admin "application / request" review pages (organization
+  applications, namespace requests, and future approval queues). Child templates
+  fill the blocks; the three-column triage layout — summary + Actions rail,
+  main fields, and right-hand context — lives here so every flow looks the same.
+-#}
+{% extends "admin/base.html" %}
+
+{% block title %}{% block app_title %}{% endblock %}{% endblock %}
+
+{% block breadcrumb %}{% block app_breadcrumb %}{% endblock %}{% endblock %}
+
+{% block content %}
+  <div class="row">
+    <div class="col-md-3">
+      {% block app_summary %}{% endblock %}
+      <div class="card">
+        <div class="card-header with-border">
+          <h2 class="card-title">Actions</h2>
+        </div>
+        <div class="card-body">
+          {% block app_actions %}{% endblock %}
+        </div>
+      </div>
+    </div>
+    <div class="col-md-7 col-lg-6">
+      {% block app_main %}{% endblock %}
+    </div>
+    <div class="col-md-2 col-lg-3">
+      {% block app_context %}{% endblock %}
+    </div>
+  </div>
+{% endblock %}

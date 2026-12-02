@@ -139,6 +139,17 @@
     <div class="package-header">
       <div class="package-header__left">
         <h1 class="package-header__name">{{ release.project.name }} {{ release.version }}</h1>
+        {% set project_namespace = project.namespace %}
+        {% if project_namespace %}
+          <p class="package-header__namespace">
+            {% trans namespace=project_namespace.name %}Part of the {{ namespace }} namespace{% endtrans %}
+            {% if project.namespace_authorized %}
+              <span class="badge badge--success">{% trans %}Authorized{% endtrans %}</span>
+            {% else %}
+              <span class="badge badge--warning">{% trans %}Unauthorized{% endtrans %}</span>
+            {% endif %}
+          </p>
+        {% endif %}
         {% if files and not project.lifecycle_status == "quarantine-enter" and not release.lifecycle_status == "quarantine-enter" %}
           <div data-controller="clipboard">
             <p class="package-header__pip-instructions">

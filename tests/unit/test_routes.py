@@ -318,6 +318,13 @@ def test_routes(warehouse):
             domain=warehouse,
         ),
         pretend.call(
+            "manage.organization.billing",
+            "/manage/organization/{organization_name}/billing/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
             "manage.organization.activate_subscription",
             "/manage/organization/{organization_name}/subscription/activate/",
             factory="warehouse.organizations.models:OrganizationFactory",
@@ -341,6 +348,27 @@ def test_routes(warehouse):
         pretend.call(
             "manage.organization.teams",
             "/manage/organization/{organization_name}/teams/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.namespaces",
+            "/manage/organization/{organization_name}/namespaces/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.activate_namespace",
+            "/manage/organization/{organization_name}/namespaces/activate/",
+            factory="warehouse.organizations.models:OrganizationFactory",
+            traverse="/{organization_name}",
+            domain=warehouse,
+        ),
+        pretend.call(
+            "manage.organization.namespace",
+            "/manage/organization/{organization_name}/namespaces/{namespace_id}/",
             factory="warehouse.organizations.models:OrganizationFactory",
             traverse="/{organization_name}",
             domain=warehouse,

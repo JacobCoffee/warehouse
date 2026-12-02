@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "email/_base/subject.txt" %}
+
+{% block subject %}{% trans namespace=namespace %}Your namespace reservation '{{ namespace }}' has been released{% endtrans %}{% endblock %}

@@ -80,6 +80,44 @@ def includeme(config):
         domain=warehouse,
     )
 
+    # Namespaces (PEP 752). Static action paths must precede the greedy
+    # {namespace_id} detail route so they aren't shadowed by it.
+    config.add_route("admin.namespace.list", "/admin/namespaces/", domain=warehouse)
+    config.add_route("admin.namespace.add", "/admin/namespaces/add/", domain=warehouse)
+    config.add_route(
+        "admin.namespace.delete", "/admin/namespaces/delete/", domain=warehouse
+    )
+    config.add_route(
+        "admin.namespace.activate", "/admin/namespaces/activate/", domain=warehouse
+    )
+    config.add_route(
+        "admin.namespace.detail",
+        "/admin/namespaces/{namespace_id}/",
+        domain=warehouse,
+    )
+    config.add_route(
+        "admin.namespace_application.list",
+        "/admin/namespace_applications/",
+        domain=warehouse,
+    )
+    # Static action paths must precede the greedy {namespace_application_id} detail
+    # route so they aren't shadowed by it.
+    config.add_route(
+        "admin.namespace_application.approve",
+        "/admin/namespace_applications/approve/",
+        domain=warehouse,
+    )
+    config.add_route(
+        "admin.namespace_application.decline",
+        "/admin/namespace_applications/decline/",
+        domain=warehouse,
+    )
+    config.add_route(
+        "admin.namespace_application.detail",
+        "/admin/namespace_applications/{namespace_application_id}/",
+        domain=warehouse,
+    )
+
     config.add_route(
         "admin.organization_application.list",
         "/admin/organization_applications/",

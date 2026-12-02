@@ -12,6 +12,7 @@ from warehouse.i18n import localize as _
 from warehouse.packaging.interfaces import (
     ProjectNameUnavailableExistingError,
     ProjectNameUnavailableInvalidError,
+    ProjectNameUnavailableNamespaceError,
     ProjectNameUnavailableProhibitedError,
     ProjectNameUnavailableSimilarError,
     ProjectNameUnavailableStdlibError,
@@ -29,6 +30,9 @@ class PendingPublisherMixin:
     # Attributes that must be provided by subclasses
     _user: User
     _check_project_name: typing.Callable[[str], None]
+    # Optional namespace (PEP 752) pre-validation, wired by the manage/account
+    # publishing views with the right organization context.
+    _check_namespace: typing.Callable[[str], None] | None = None
     _route_url: typing.Callable[..., str]
 
     project_name = wtforms.StringField(
@@ -99,6 +103,25 @@ class PendingPublisherMixin:
                 "Typo-squatting error raised but not handled in form validation",
                 check_name=exc.check_name,
                 existing_project_name=exc.existing_project_name,
+            )
+
+        # The name is available; enforce namespace (PEP 752) reservations when
+        # the view has wired a namespace check with organization context.
+        if self._check_namespace is None:
+            return
+        try:
+            self._check_namespace(project_name)
+        except ProjectNameUnavailableNamespaceError as exc:
+            if exc.reserving_organization_name is not None:
+                raise wtforms.validators.ValidationError(
+                    _(
+                        "This project name is reserved by the ${owner} "
+                        "organization's namespace.",
+                        mapping={"owner": exc.reserving_organization_name},
+                    )
+                )
+            raise wtforms.validators.ValidationError(
+                _("This project name is reserved by an organization's namespace.")
             )
 
     @property

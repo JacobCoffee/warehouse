@@ -7,6 +7,10 @@ import faker
 
 from warehouse.observations.models import ObservationKind
 from warehouse.organizations.models import (
+    Namespace,
+    NamespaceApplication,
+    NamespaceGrant,
+    NamespaceStripeSubscription,
     OIDCIssuerType,
     Organization,
     OrganizationApplication,
@@ -155,6 +159,44 @@ class OrganizationProjectFactory(WarehouseFactory):
     id = factory.Faker("uuid4", cast_to=None)
     organization = factory.SubFactory(OrganizationFactory)
     project = factory.SubFactory(ProjectFactory)
+
+
+class NamespaceFactory(WarehouseFactory):
+    class Meta:
+        model = Namespace
+
+    # ``normalized_name`` is a generated column; never set it here.
+    name = factory.Faker("pystr", max_chars=12)
+    is_open = False
+
+
+class NamespaceGrantFactory(WarehouseFactory):
+    class Meta:
+        model = NamespaceGrant
+
+    namespace = factory.SubFactory(NamespaceFactory)
+    organization = factory.SubFactory(OrganizationFactory)
+    is_owner = True
+
+
+class NamespaceStripeSubscriptionFactory(WarehouseFactory):
+    class Meta:
+        model = NamespaceStripeSubscription
+
+    id = factory.Faker("uuid4", cast_to=None)
+    namespace = factory.SubFactory(NamespaceFactory)
+    subscription = factory.SubFactory(StripeSubscriptionFactory)
+
+
+class NamespaceApplicationFactory(WarehouseFactory):
+    class Meta:
+        model = NamespaceApplication
+
+    # ``normalized_name`` is a generated column; never set it here.
+    name = factory.Faker("pystr", max_chars=12)
+    is_open = False
+    organization = factory.SubFactory(OrganizationFactory)
+    submitted_by = factory.SubFactory(UserFactory)
 
 
 class OrganizationStripeSubscriptionFactory(WarehouseFactory):

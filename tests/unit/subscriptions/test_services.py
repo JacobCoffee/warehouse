@@ -23,9 +23,12 @@ from warehouse.subscriptions.services import (
     GenericBillingService,
     MockStripeBillingService,
     StripeBillingService,
+    cancel_namespace_subscription,
 )
 
 from ...common.db.organizations import (
+    NamespaceFactory,
+    NamespaceStripeSubscriptionFactory,
     OrganizationFactory,
     OrganizationStripeCustomerFactory,
     OrganizationStripeSubscriptionFactory,
@@ -171,6 +174,21 @@ class TestMockStripeBillingService:
             price_ids=[subscription_price.price_id],
             success_url=success_url,
             cancel_url=cancel_url,
+        )
+
+        assert checkout_session.id is not None
+
+    def test_create_checkout_session_extra_metadata(
+        self, billing_service, subscription_service
+    ):
+        subscription_price = StripeSubscriptionPriceFactory.create()
+
+        checkout_session = billing_service.create_checkout_session(
+            customer_id="cus_123",
+            price_ids=[subscription_price.price_id],
+            success_url="http://what.ever",
+            cancel_url="http://no.way",
+            extra_metadata={"namespace_id": "ns-123"},
         )
 
         assert checkout_session.id is not None
@@ -484,6 +502,59 @@ class TestStripeSubscriptionService:
         assert subscription_from_db.status == StripeSubscriptionStatus.Active.value
         assert stripe_customer.billing_email == "good@day.com"
 
+    def test_add_namespace_subscription(self, billing_service, subscription_service):
+        organization = OrganizationFactory.create()
+        stripe_customer = StripeCustomerFactory.create()
+        OrganizationStripeCustomerFactory.create(
+            organization=organization, customer=stripe_customer
+        )
+
+        new_subscription = subscription_service.add_namespace_subscription(
+            customer_id=stripe_customer.customer_id,
+            subscription_id="sub_ns_123",
+            subscription_item_id="si_ns_123",
+            billing_email="good@day.com",
+        )
+
+        subscription_service.db.flush()
+
+        subscription_from_db = subscription_service.get_subscription(
+            new_subscription.id
+        )
+        # No organization link (namespace add-ons are independent of seats)...
+        assert subscription_from_db.organization is None
+        # ...exactly one item with quantity 1...
+        assert subscription_from_db.subscription_item.quantity == 1
+        # ...and billed on the dedicated namespace product, not the seat price.
+        assert (
+            subscription_from_db.subscription_price.subscription_product.product_name
+            == "Namespace reservation"
+        )
+        assert subscription_from_db.status == StripeSubscriptionStatus.Active.value
+        assert stripe_customer.billing_email == "good@day.com"
+
+    def test_get_or_create_namespace_subscription_price(self, subscription_service):
+        price = subscription_service.get_or_create_namespace_subscription_price()
+
+        assert price.subscription_product.product_name == "Namespace reservation"
+        assert price.unit_amount == 900
+        # Idempotent: a second call returns the same price, not a duplicate.
+        assert (
+            subscription_service.get_or_create_namespace_subscription_price() == price
+        )
+
+    def test_get_or_create_default_excludes_namespace_price(self, subscription_service):
+        # With a namespace price present, the seat default must ignore it.
+        subscription_service.get_or_create_namespace_subscription_price()
+        seat_price = StripeSubscriptionPriceFactory.create(
+            subscription_product__product_name="PyPI"
+        )
+
+        assert (
+            subscription_service.get_or_create_default_subscription_price()
+            == seat_price
+        )
+
     def test_update_subscription_status(self, subscription_service, db_request):
         organization = OrganizationFactory.create()
         stripe_customer = StripeCustomerFactory.create()
@@ -741,3 +812,51 @@ class TestStripeSubscriptionService:
         subscription_service.db.flush()
 
         assert not (db_request.db.get(StripeSubscriptionPrice, subscription_price.id))
+
+
+class TestCancelNamespaceSubscription:
+    def test_no_subscription_is_noop(self, db_request, subscription_service, mocker):
+        namespace = NamespaceFactory.create(name="dicore")
+        billing_service = mocker.Mock()
+
+        cancel_namespace_subscription(billing_service, subscription_service, namespace)
+
+        billing_service.cancel_subscription.assert_not_called()
+
+    def test_active_subscription_cancelled_and_torn_down(
+        self, db_request, subscription_service, mocker
+    ):
+        namespace = NamespaceFactory.create(name="dicore")
+        subscription = StripeSubscriptionFactory.create(
+            status=StripeSubscriptionStatus.Active
+        )
+        NamespaceStripeSubscriptionFactory.create(
+            namespace=namespace, subscription=subscription
+        )
+        billing_service = mocker.Mock()
+
+        cancel_namespace_subscription(billing_service, subscription_service, namespace)
+        subscription_service.db.flush()
+
+        billing_service.cancel_subscription.assert_called_once_with(
+            subscription.subscription_id
+        )
+        assert subscription_service.get_subscription(subscription.id) is None
+
+    def test_already_cancelled_subscription_not_recancelled(
+        self, db_request, subscription_service, mocker
+    ):
+        namespace = NamespaceFactory.create(name="dicore")
+        subscription = StripeSubscriptionFactory.create(
+            status=StripeSubscriptionStatus.Canceled
+        )
+        NamespaceStripeSubscriptionFactory.create(
+            namespace=namespace, subscription=subscription
+        )
+        billing_service = mocker.Mock()
+
+        cancel_namespace_subscription(billing_service, subscription_service, namespace)
+        subscription_service.db.flush()
+
+        billing_service.cancel_subscription.assert_not_called()
+        assert subscription_service.get_subscription(subscription.id) is None

@@ -1,0 +1,142 @@
+{# SPDX-License-Identifier: Apache-2.0 -#}
+
+{% extends "admin/base.html" %}
+
+{% block title %}Namespaces{% endblock %}
+
+{% block breadcrumb %}
+  <li class="breadcrumb-item active">Namespaces</li>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">Reserve a namespace</h3>
+  </div>
+  <div class="card-body">
+    <form method="POST" action="{{ request.route_path('admin.namespace.add') }}">
+      <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+      <div class="form-group">
+        <label for="name">Namespace prefix</label>
+        <input name="name" id="name" type="text" class="form-control" placeholder="e.g. litestar" required>
+      </div>
+      <div class="form-group">
+        <label for="organization_name">Owning organization</label>
+        <input name="organization_name" id="organization_name" type="text" class="form-control" list="organization_names" autocomplete="off" value="{{ prefill_organization_name }}" placeholder="Search organizations…" required>
+        <datalist id="organization_names">
+          {% for organization_name in organization_names %}
+            <option value="{{ organization_name }}"></option>
+          {% endfor %}
+        </datalist>
+      </div>
+      <div class="form-group">
+        <label>Access mode</label>
+        <div class="form-check">
+          <input name="is_open" id="is_open" type="checkbox" class="form-check-input" value="1">
+          <label class="form-check-label" for="is_open"><strong>Open</strong> namespace</label>
+        </div>
+        <p class="text-muted mb-0">
+          <strong>Restricted</strong> (default, leave unchecked): only the owning organization may create
+          <em>new</em> projects under this prefix; everyone else is blocked with a 403. Existing projects are unaffected.<br>
+          <strong>Open</strong> (checked): anyone may create new projects under the prefix, but only the owning
+          organization's projects are marked <em>authorized</em> — everyone else's are flagged <em>unauthorized</em>.
+        </p>
+      </div>
+      <button type="submit" class="btn btn-primary mt-2">Reserve</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    <form>
+      <div class="input-group input-group-lg">
+        <input id="q" name="q" type="text" class="form-control input-lg" placeholder="Search"{% if query %} value="{{ query }}"{% endif %} aria-describedby="qHelpBlock">
+        <div class="input-group-btn input-group-append">
+          <button type="submit" class="btn btn-default"><i class="fa fa-search"></i></button>
+        </div>
+      </div>
+      <div id="qHelpBlock" class="help-block no-margin">
+        Examples: word
+        <a href="#" data-input="q" data-append="name:">name:</a>litestar
+        <br>
+        Filters:&nbsp;
+        <div class="btn-group btn-group-sm" role="group" data-input="q" data-state="mode" aria-label="Mode">
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:open' in terms else '' }}" data-mode="is:open">Open</button>
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:restricted' in terms else '' }}" data-mode="is:restricted">Restricted</button>
+        </div>&nbsp;
+        <div class="btn-group btn-group-sm" role="group" data-input="q" data-state="billing" aria-label="Billing">
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:manual' in terms else '' }}" data-billing="is:manual">Comped</button>
+          <button type="button" class="btn btn-secondary {{ 'active' if 'is:billed' in terms else '' }}" data-billing="is:billed">Billed</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body table-responsive p-0">
+    <table class="table table-hover" id="namespaces">
+      <thead>
+      <tr>
+        <th>Namespace</th>
+        <th>Status</th>
+        <th>Mode</th>
+        <th>Organizations</th>
+        <th>Actions</th>
+      </tr>
+      </thead>
+      <tbody>
+      {% for namespace in namespaces %}
+        <tr>
+          <td><a href="{{ request.route_path('admin.namespace.detail', namespace_id=namespace.id) }}">{{ namespace.normalized_name }}</a></td>
+          <td>
+            {% if namespace.status.value == "active" %}<span class="badge bg-success">Active</span>
+            {% elif namespace.status.value == "pending_billing" %}<span class="badge bg-warning">Pending billing</span>
+            {% else %}<span class="badge bg-secondary">Frozen</span>{% endif %}
+          </td>
+          <td>{{ "Open" if namespace.is_open else "Restricted" }}</td>
+          <td>
+            {% for grant in namespace.grants %}
+              {{ grant.organization.name }}{% if grant.is_owner %} (owner){% endif %}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </td>
+          <td>
+            <button type="button" class="btn btn-danger btn-sm" data-toggle="modal" data-target="#release-{{ namespace.id }}">Release</button>
+            <div class="modal fade" id="release-{{ namespace.id }}" tabindex="-1" role="dialog">
+              <div class="modal-dialog" role="document">
+                <form method="POST" action="{{ request.route_path('admin.namespace.delete') }}">
+                  <div class="modal-content">
+                    <div class="modal-header">
+                      <h4 class="modal-title">Release {{ namespace.normalized_name }}?</h4>
+                      <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                    </div>
+                    <div class="modal-body">
+                      <p>This removes the reservation. Existing projects are unaffected.</p>
+                      <input name="csrf_token" type="hidden" value="{{ request.session.get_csrf_token() }}">
+                      <input name="namespace_id" type="hidden" value="{{ namespace.id }}">
+                      <div class="form-group">
+                        <label for="reason-{{ namespace.id }}">Reason (required)</label>
+                        <textarea name="reason" id="reason-{{ namespace.id }}" class="form-control" rows="2" required></textarea>
+                      </div>
+                    </div>
+                    <div class="modal-footer justify-content-between">
+                      <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                      <button type="submit" class="btn btn-danger">Release</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </td>
+        </tr>
+      {% else %}
+        <tr>
+          <td colspan="4">No namespaces reserved.</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

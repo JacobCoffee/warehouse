@@ -2,13 +2,16 @@
 
 import datetime
 
+from packaging.utils import canonicalize_name
 from psycopg.errors import UniqueViolation
-from sqlalchemy import delete, func, orm, select
+from sqlalchemy import delete, func, literal, or_, orm, select
 from sqlalchemy.exc import NoResultFound
 from zope.interface import implementer
 
 from warehouse.accounts.models import TermsOfServiceEngagement, User
 from warehouse.email import (
+    send_namespace_request_approved_email,
+    send_namespace_request_declined_email,
     send_new_organization_approved_email,
     send_new_organization_declined_email,
     send_new_organization_moreinformationneeded_email,
@@ -17,6 +20,12 @@ from warehouse.events.tags import EventTag
 from warehouse.observations.models import ObservationKind
 from warehouse.organizations.interfaces import IOrganizationService
 from warehouse.organizations.models import (
+    Namespace,
+    NamespaceApplication,
+    NamespaceApplicationStatus,
+    NamespaceGrant,
+    NamespaceStatus,
+    NamespaceStripeSubscription,
     Organization,
     OrganizationApplication,
     OrganizationApplicationStatus,
@@ -29,13 +38,21 @@ from warehouse.organizations.models import (
     OrganizationStripeCustomer,
     OrganizationStripeSubscription,
     OrganizationTermsOfServiceEngagement,
+    OrganizationType,
     Team,
     TeamProjectRole,
     TeamRole,
+    covered_by_namespace,
+    namespace_covers,
 )
 from warehouse.subscriptions.models import StripeSubscription, StripeSubscriptionItem
 
 NAME_FIELD = "name"
+
+
+class NamespaceConflictError(Exception):
+    """Raised when a namespace reservation overlaps an existing one, or when a
+    grant deletion would strand a namespace without an owner."""
 
 
 @implementer(IOrganizationService)
@@ -504,6 +521,13 @@ class DatabaseOrganizationService:
                 self.db.query(StripeSubscription).filter(
                     StripeSubscription.id == subscription.id
                 ).delete()
+        # Release namespaces this organization owns, so they don't linger as
+        # ownerless reservations that block everyone (the add-on subscriptions
+        # are canceled by the caller). Delegated grants on other orgs' namespaces
+        # cascade away when this org is deleted.
+        for grant in list(organization.namespace_grants):
+            if grant.is_owner:
+                self.db.delete(grant.namespace)
         # Delete teams (and related data)
         self.delete_teams_by_organization(organization_id)
         # Delete organization
@@ -605,6 +629,350 @@ class DatabaseOrganizationService:
         )
 
         self.db.delete(organization_project)
+
+    def get_namespace(self, namespace_id):
+        """
+        Return the namespace for the given id, or None.
+        """
+        return self.db.get(Namespace, namespace_id)
+
+    def get_namespace_by_name(self, name):
+        """
+        Return the namespace whose normalized name matches ``name``, or None.
+        """
+        return self.db.scalars(
+            select(Namespace).where(
+                Namespace.normalized_name == canonicalize_name(name)
+            )
+        ).first()
+
+    def find_covering_namespace(self, normalized_name):
+        """
+        Return the namespace that covers ``normalized_name`` at a
+        hyphen-component boundary (``foo`` covers ``foo`` and ``foo-bar`` but
+        not ``foobar``), or None. Non-overlap of namespaces guarantees at most
+        one match.
+        """
+        return self.db.scalars(
+            select(Namespace).where(
+                namespace_covers(Namespace.normalized_name, normalized_name)
+            )
+        ).first()
+
+    def find_covering_namespace_application(self, normalized_name):
+        """
+        Return a *pending* namespace application whose prefix would cover
+        ``normalized_name`` at a hyphen-component boundary, or None. Used to
+        surface "a request is in flight" before any namespace is reserved.
+        """
+        return self.db.scalars(
+            select(NamespaceApplication)
+            .where(
+                NamespaceApplication.status == NamespaceApplicationStatus.Submitted,
+                namespace_covers(NamespaceApplication.normalized_name, normalized_name),
+            )
+            .order_by(NamespaceApplication.normalized_name)
+        ).first()
+
+    def namespace_covered_projects_query(self, namespace):
+        """
+        Return an ORM ``Query`` of projects covered by the namespace, ordered by
+        name. Suitable for pagination (it does not load rows).
+        """
+        from warehouse.packaging.models import Project  # noqa: PLC0415
+
+        prefix = namespace.normalized_name
+        return (
+            self.db.query(Project)
+            .filter(covered_by_namespace(Project.normalized_name, prefix))
+            .order_by(Project.normalized_name)
+        )
+
+    def namespace_authorized_project_ids(self, namespace):
+        """
+        Return the set of project ids that are *authorized* under the namespace
+        (owned by an organization holding a grant on it).
+        """
+        return set(
+            self.db.scalars(
+                select(OrganizationProject.project_id)
+                .join(
+                    NamespaceGrant,
+                    NamespaceGrant.organization_id
+                    == OrganizationProject.organization_id,
+                )
+                .where(NamespaceGrant.namespace_id == namespace.id)
+            ).all()
+        )
+
+    def namespace_coverage_counts(self, namespace):
+        """
+        Return ``(authorized_count, unauthorized_count)`` for the namespace using
+        COUNT queries (cheap; does not load project rows).
+        """
+
+        covered = self.namespace_covered_projects_query(namespace).subquery()
+        total = self.db.scalar(select(func.count()).select_from(covered)) or 0
+        authorized = (
+            self.db.scalar(
+                select(func.count(func.distinct(OrganizationProject.project_id)))
+                .join(
+                    NamespaceGrant,
+                    NamespaceGrant.organization_id
+                    == OrganizationProject.organization_id,
+                )
+                .where(
+                    NamespaceGrant.namespace_id == namespace.id,
+                    OrganizationProject.project_id.in_(select(covered.c.id)),
+                )
+            )
+            or 0
+        )
+        return authorized, total - authorized
+
+    def add_namespace(
+        self, name, *, is_open=False, is_manual=False, status=NamespaceStatus.Active
+    ):
+        """
+        Reserve a new namespace prefix. Raises ``NamespaceConflictError`` if it
+        overlaps any existing namespace (PEP 752: namespaces must not overlap).
+        """
+        # Serialize namespace creation so two concurrent reservations of
+        # overlapping prefixes (e.g. ``foo`` and ``foo-bar``) can't both pass the
+        # read-side overlap check and commit. Admin-only path, so contention is nil.
+        self.db.execute(select(func.pg_advisory_xact_lock(literal(752))))
+        normalized = canonicalize_name(name)
+        conflict = self.db.scalars(
+            select(Namespace).where(
+                or_(
+                    # an existing namespace sits at or under the candidate
+                    covered_by_namespace(Namespace.normalized_name, normalized),
+                    # the candidate sits at or under an existing namespace
+                    namespace_covers(Namespace.normalized_name, normalized),
+                )
+            )
+        ).first()
+        if conflict is not None:
+            raise NamespaceConflictError(
+                f"Namespace {name!r} overlaps existing namespace "
+                f"{conflict.normalized_name!r}"
+            )
+        namespace = Namespace(
+            name=name, is_open=is_open, is_manual=is_manual, status=status
+        )
+        self.db.add(namespace)
+        self.db.flush()  # generate id + normalized_name  # ast-grep-ignore: db-flush
+        return namespace
+
+    def activate_namespace(self, namespace_id):
+        """
+        Mark a namespace ``active`` (upfront payment cleared, or admin manual
+        activation). ``active`` is the only status the PEP 752 gate enforces.
+        """
+        namespace = self.get_namespace(namespace_id)
+        namespace.status = NamespaceStatus.Active
+        namespace.status_changed = func.now()
+        return namespace
+
+    def freeze_namespace(self, namespace_id):
+        """
+        Mark a namespace ``frozen`` (billing lapsed): the name stays reserved
+        but the gate no longer enforces it, until the release job frees it.
+        """
+        namespace = self.get_namespace(namespace_id)
+        namespace.status = NamespaceStatus.Frozen
+        namespace.status_changed = func.now()
+        return namespace
+
+    def attach_namespace_subscription(self, namespace_id, subscription_id):
+        """
+        Link a namespace to the dedicated add-on Stripe subscription that funds
+        it (separate from the organization's seat subscription).
+        """
+        link = NamespaceStripeSubscription(
+            namespace_id=namespace_id, subscription_id=subscription_id
+        )
+        self.db.add(link)
+        self.db.flush()  # generate server id  # ast-grep-ignore: db-flush
+        return link
+
+    def get_namespace_by_subscription(self, subscription_id):
+        """
+        Return the namespace funded by the given Stripe subscription (db id), or
+        None - used by the billing webhook to drive the namespace lifecycle.
+        """
+        return self.db.scalars(
+            select(Namespace)
+            .join(
+                NamespaceStripeSubscription,
+                NamespaceStripeSubscription.namespace_id == Namespace.id,
+            )
+            .where(NamespaceStripeSubscription.subscription_id == subscription_id)
+        ).first()
+
+    def delete_namespace(self, namespace_id):
+        """
+        Delete a namespace and (via cascade) all of its grants.
+        """
+        self.db.delete(self.get_namespace(namespace_id))
+        self.db.flush()  # cascade-delete grants now  # ast-grep-ignore: db-flush
+
+    def get_namespace_grant(self, grant_id):
+        """
+        Return the namespace grant for the given id, or None.
+        """
+        return self.db.get(NamespaceGrant, grant_id)
+
+    def add_namespace_grant(self, namespace_id, organization_id, *, is_owner=False):
+        """
+        Grant an organization a claim on a namespace.
+        """
+        grant = NamespaceGrant(
+            namespace_id=namespace_id,
+            organization_id=organization_id,
+            is_owner=is_owner,
+        )
+        self.db.add(grant)
+        self.db.flush()  # generate server id  # ast-grep-ignore: db-flush
+        return grant
+
+    def delete_namespace_grant(self, grant_id):
+        """
+        Delete a namespace grant. Refuses to delete the last owner grant (which
+        would leave the namespace's reserving organization ambiguous); delete
+        the namespace itself in that case.
+        """
+        grant = self.get_namespace_grant(grant_id)
+        if grant.is_owner:
+            other_owners = self.db.scalar(
+                select(func.count())
+                .select_from(NamespaceGrant)
+                .where(
+                    NamespaceGrant.namespace_id == grant.namespace_id,
+                    NamespaceGrant.is_owner.is_(True),
+                    NamespaceGrant.id != grant.id,
+                )
+            )
+            if not other_owners:
+                raise NamespaceConflictError(
+                    "Cannot delete the last owner grant; delete the namespace instead."
+                )
+        self.db.delete(grant)
+        self.db.flush()  # expunge from identity map  # ast-grep-ignore: db-flush
+
+    def get_organization_namespace_grants(self, organization_id):
+        """
+        Return all namespace grants held by the given organization.
+        """
+        return self.db.scalars(
+            select(NamespaceGrant).where(
+                NamespaceGrant.organization_id == organization_id
+            )
+        ).all()
+
+    def add_namespace_application(
+        self, name, organization_id, submitted_by, *, is_open=False, message=""
+    ):
+        """
+        Submit a request for an organization to reserve a namespace.
+        """
+        application = NamespaceApplication(
+            name=name,
+            organization_id=organization_id,
+            submitted_by=submitted_by,
+            is_open=is_open,
+            message=message,
+        )
+        self.db.add(application)
+        self.db.flush()  # generate server id  # ast-grep-ignore: db-flush
+        return application
+
+    def get_namespace_application(self, namespace_application_id):
+        """
+        Return the namespace application for the given id, or None.
+        """
+        return self.db.get(NamespaceApplication, namespace_application_id)
+
+    def get_namespace_applications(self, *, status=None):
+        """
+        Return namespace applications, optionally filtered by status, newest first.
+        """
+        query = select(NamespaceApplication)
+        if status is not None:
+            query = query.where(NamespaceApplication.status == status)
+        return (
+            self.db.scalars(query.order_by(NamespaceApplication.submitted.desc()))
+            .unique()
+            .all()
+        )
+
+    def get_organization_namespace_applications(self, organization_id):
+        """
+        Return all namespace applications submitted for the given organization.
+        """
+        return (
+            self.db.scalars(
+                select(NamespaceApplication)
+                .where(NamespaceApplication.organization_id == organization_id)
+                .order_by(NamespaceApplication.submitted.desc())
+            )
+            .unique()
+            .all()
+        )
+
+    def approve_namespace_application(
+        self, namespace_application_id, request, *, is_manual=False
+    ):
+        """
+        Approve a namespace application: create the namespace + owner grant for
+        the requesting organization, mark the application approved, and notify
+        the submitter. Propagates ``NamespaceConflictError`` on overlap.
+        """
+        application = self.get_namespace_application(namespace_application_id)
+
+        # Approval != reservation: community orgs and comped reservations activate
+        # immediately (free); billable company reservations land in pending_billing
+        # and do not enforce until paid.
+        if is_manual or application.organization.orgtype == OrganizationType.Community:
+            status = NamespaceStatus.Active
+        else:
+            status = NamespaceStatus.PendingBilling
+
+        namespace = self.add_namespace(
+            application.name,
+            is_open=application.is_open,
+            is_manual=is_manual,
+            status=status,
+        )
+        self.add_namespace_grant(
+            namespace.id, application.organization_id, is_owner=True
+        )
+        application.status = NamespaceApplicationStatus.Approved
+
+        send_namespace_request_approved_email(
+            request,
+            application.submitted_by,
+            organization_name=application.organization.name,
+            namespace=namespace.normalized_name,
+            message=request.params.get("message", ""),
+        )
+        return namespace
+
+    def decline_namespace_application(self, namespace_application_id, request):
+        """
+        Decline a namespace application and notify the submitter.
+        """
+        application = self.get_namespace_application(namespace_application_id)
+        application.status = NamespaceApplicationStatus.Declined
+
+        send_namespace_request_declined_email(
+            request,
+            application.submitted_by,
+            organization_name=application.organization.name,
+            namespace=application.normalized_name,
+            message=request.params.get("message", ""),
+        )
+        return application
 
     def record_tos_engagement(
         self,
